@@ -1,0 +1,533 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(InfeKtFM1VST3 VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(INFEKT_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/engine" CACHE PATH "Engine source directory")
+
+# JUCE shell: VST3, CLAP and Standalone.  The raw VST3 below remains the
+# regression/validator target.  Set INFEKT_JUCE=OFF for a raw-only build.
+option(INFEKT_JUCE "Build the JUCE VST3/CLAP/Standalone shell" ON)
+option(INFEKT_CLAP "Build CLAP through clap-juce-extensions" ON)
+set(INFEKT_JUCE_DIR "" CACHE PATH "Local JUCE source directory (empty: fetch 8.0.15)")
+set(INFEKT_CLAP_EXT_DIR "" CACHE PATH "Local clap-juce-extensions source directory")
+
+if(INFEKT_JUCE)
+    set(JUCE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(JUCE_BUILD_EXTRAS OFF CACHE BOOL "" FORCE)
+    include(FetchContent)
+    if(INFEKT_JUCE_DIR)
+        add_subdirectory("${INFEKT_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce")
+    else()
+        FetchContent_Declare(JUCE
+            GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+            GIT_TAG 8.0.15
+            GIT_SHALLOW TRUE
+            GIT_PROGRESS TRUE
+        )
+        FetchContent_MakeAvailable(JUCE)
+    endif()
+
+    juce_add_binary_data(infektFonts SOURCES
+        resources/fonts/Manrope-400-Regular.ttf
+        resources/fonts/Manrope-500-Medium.ttf
+        resources/fonts/Manrope-700-Bold.ttf
+    )
+
+    if(INFEKT_CLAP)
+        if(INFEKT_CLAP_EXT_DIR)
+            add_subdirectory("${INFEKT_CLAP_EXT_DIR}"
+                             "${CMAKE_BINARY_DIR}/clap-juce-extensions")
+        else()
+            FetchContent_Declare(clap-juce-extensions
+                GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+                GIT_TAG 55525c9858d4b25687be7759a5e0f70eccef218e
+                GIT_SUBMODULES_RECURSE TRUE
+            )
+            FetchContent_MakeAvailable(clap-juce-extensions)
+        endif()
+    endif()
+endif()
+
+# VST3 SDK: no GUI, no examples.
+set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
+set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SMTG_ENABLE_WAYLAND_SUPPORT OFF CACHE BOOL "" FORCE)
+set(SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst3sdk")
+add_subdirectory(third_party/vst3sdk EXCLUDE_FROM_ALL)
+
+set(ENGINE_SOURCES
+    ${INFEKT_ENGINE_DIR}/synth.c
+    ${INFEKT_ENGINE_DIR}/sy_voice.c
+    ${INFEKT_ENGINE_DIR}/sy_tables.c
+    ${INFEKT_ENGINE_DIR}/sy_fx.c
+    ${INFEKT_ENGINE_DIR}/sy_waves.c
+    ${INFEKT_ENGINE_DIR}/sy_dist_tab.c
+    ${INFEKT_ENGINE_DIR}/sy_arp_tab.c
+    ${INFEKT_ENGINE_DIR}/sy_hyb_lfow.c
+    ${INFEKT_ENGINE_DIR}/sy_cln_rv.c
+)
+
+set(ENGINE_DEFS
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+
+# One engine code copy. Every plugin instance owns a complete engine context
+# (sy_synth + sy_rv_t, heap-allocated per instance); nothing mutable is shared.
+add_library(infekt_engine STATIC ${ENGINE_SOURCES})
+target_include_directories(infekt_engine PUBLIC ${INFEKT_ENGINE_DIR})
+target_compile_definitions(infekt_engine PRIVATE ${ENGINE_DEFS})
+target_compile_options(infekt_engine PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang>:
+        -ffp-contract=off
+        -fno-fast-math
+        -fno-math-errno
+        -Wno-unused-parameter
+        -Wno-unused-function
+        -Wno-missing-braces
+    >
+)
+
+add_library(infekt_patch STATIC
+    src/patch/patch.h
+    src/patch/patch_file.cpp
+    src/patch/factory_bank.h
+    src/patch/factory_bank.cpp
+    src/patch/patch_state.h
+    src/patch/patch_state.cpp
+    src/patch/factory_data.h
+    src/patch/factory_data.cpp
+)
+target_include_directories(infekt_patch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_features(infekt_patch PUBLIC cxx_std_17)
+
+set(PLUGIN_SOURCES
+    src/plugin/entry.cpp
+    src/plugin/plugin.cpp
+    src/plugin/plugin.h
+    src/plugin/cids.h
+    src/plugin/version.h
+    src/plugin/init_patch.h
+    src/plugin/param_meta.h
+    src/host/engine_host.cpp
+    src/host/engine_host.h
+    src/host/resampler.h
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+
+if(UNIX AND NOT APPLE)
+    list(APPEND PLUGIN_SOURCES ${SDK_ROOT}/public.sdk/source/main/linuxmain.cpp)
+endif()
+
+smtg_add_vst3plugin(infekt-fm1
+    PACKAGE_NAME "InfeKt-FM1"
+    SOURCES_LIST ${PLUGIN_SOURCES}
+)
+
+target_include_directories(infekt-fm1 PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+
+target_compile_features(infekt-fm1 PRIVATE cxx_std_17)
+target_compile_definitions(infekt-fm1 PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt-fm1 PRIVATE sdk infekt_engine infekt_patch)
+
+# The engine is C99; keep its floating point behaviour stable.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(infekt_engine PUBLIC -ffp-contract=off -fno-fast-math)
+endif()
+
+install(TARGETS infekt-fm1
+    LIBRARY DESTINATION lib/vst3
+    RUNTIME DESTINATION bin
+)
+
+add_executable(infekt_render_test
+    tests/render_plugin.cpp
+    src/plugin/plugin.cpp
+    src/host/engine_host.cpp
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+target_include_directories(infekt_render_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_render_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_render_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_render_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+add_executable(infekt_render_cli
+    tests/render_cli.cpp
+    src/host/engine_host.cpp
+)
+target_include_directories(infekt_render_cli PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_render_cli PRIVATE cxx_std_17)
+target_compile_definitions(infekt_render_cli PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_render_cli PRIVATE infekt_engine)
+
+add_executable(infekt_state_test
+    tests/state_test.cpp
+    src/plugin/plugin.cpp
+    src/host/engine_host.cpp
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+target_include_directories(infekt_state_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_state_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_state_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_state_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+add_executable(infekt_ab_plugin_test
+    tests/ab_plugin_test.cpp
+    src/plugin/plugin.cpp
+    src/host/engine_host.cpp
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+target_include_directories(infekt_ab_plugin_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_ab_plugin_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_ab_plugin_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_ab_plugin_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+add_executable(infekt_midi_test
+    tests/midi_test.cpp
+    src/plugin/plugin.cpp
+    src/host/engine_host.cpp
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+target_include_directories(infekt_midi_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_midi_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_midi_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_midi_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+add_executable(infekt_patch_test tests/patch_test.cpp)
+target_link_libraries(infekt_patch_test PRIVATE infekt_patch)
+target_compile_definitions(infekt_patch_test PRIVATE
+    INFEKT_FACTORY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/factory"
+)
+
+add_executable(infekt_voices_test tests/voices_test.cpp)
+target_include_directories(infekt_voices_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_voices_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_voices_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_voices_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_input_test tests/input_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_input_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_input_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_input_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_input_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_multi_instance_test tests/multi_instance_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_multi_instance_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_multi_instance_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_multi_instance_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_multi_instance_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_events_test tests/events_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_events_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_events_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_events_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_events_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_resampler_test tests/resampler_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_resampler_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_resampler_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_resampler_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_resampler_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_factory_render_test
+    tests/factory_render_test.cpp
+    src/host/engine_host.cpp
+)
+target_include_directories(infekt_factory_render_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_factory_render_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_factory_render_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+    INFEKT_FACTORY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/factory"
+)
+target_link_libraries(infekt_factory_render_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_state_extension_test
+    tests/state_extension_test.cpp
+    src/plugin/plugin.cpp
+    src/host/engine_host.cpp
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+target_include_directories(infekt_state_extension_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_state_extension_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_state_extension_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_state_extension_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+add_executable(infekt_factory_plugin_test
+    tests/factory_plugin_test.cpp
+    src/plugin/plugin.cpp
+    src/host/engine_host.cpp
+    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+)
+target_include_directories(infekt_factory_plugin_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_factory_plugin_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_factory_plugin_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_factory_plugin_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+if(INFEKT_JUCE)
+    juce_add_plugin(infekt-fm1-juce
+        COMPANY_NAME "J0KERPACK"
+        BUNDLE_ID "com.j0kerpack.infektfm1"
+        PLUGIN_MANUFACTURER_CODE J0KP
+        PLUGIN_CODE Ifm1
+        FORMATS VST3 Standalone
+        PRODUCT_NAME "InfeKt-FM1"
+        DESCRIPTION "InfeKt-FM1 synthesizer"
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        COPY_PLUGIN_AFTER_BUILD FALSE
+        VST3_CATEGORIES Instrument Synth
+    )
+
+    target_sources(infekt-fm1-juce PRIVATE
+        src/juce/PluginProcessor.cpp
+        src/juce/PluginProcessor.h
+        src/host/engine_host.cpp
+        src/host/engine_host.h
+        src/host/resampler.h
+        src/gui/InfektEditor.cpp
+        src/gui/InfektEditor.h
+        src/gui/InfektLookAndFeel.h
+        src/gui/ui_layout.h
+        src/gui/LayoutEngine.cpp
+        src/gui/LayoutEngine.h
+        src/gui/ParamFormat.cpp
+        src/gui/ParamFormat.h
+        src/gui/Controls.cpp
+        src/gui/Controls.h
+        src/gui/Panels.cpp
+        src/gui/Panels.h
+        src/gui/PatchBrowser.cpp
+        src/gui/PatchBrowser.h
+        src/gui/AppSettings.cpp
+        src/gui/AppSettings.h
+    )
+    target_include_directories(infekt-fm1-juce PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/juce
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${INFEKT_ENGINE_DIR}
+    )
+    target_compile_definitions(infekt-fm1-juce PRIVATE
+        HYB_RV_BITS=32
+        SY_MAX_VOICES=128
+        SY_DELAY_FRAMES=32768
+        SY_UNI_CAP
+        JUCE_VST3_CAN_REPLACE_VST2=0
+    )
+    target_link_libraries(infekt-fm1-juce PRIVATE
+        infekt_engine
+        infekt_patch
+        infektFonts
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+        juce::juce_recommended_config_flags
+    )
+
+    if(INFEKT_CLAP)
+        clap_juce_extensions_plugin(TARGET infekt-fm1-juce
+            CLAP_ID "com.j0kerpack.infektfm1"
+            CLAP_FEATURES instrument synthesizer stereo
+        )
+    endif()
+
+    juce_add_console_app(infekt-juce-processor-test
+        PRODUCT_NAME "infekt-juce-processor-test"
+    )
+    target_sources(infekt-juce-processor-test PRIVATE
+        tests/juce_processor_test.cpp
+    )
+    target_include_directories(infekt-juce-processor-test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/juce
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${INFEKT_ENGINE_DIR}
+    )
+    target_compile_definitions(infekt-juce-processor-test PRIVATE
+        HYB_RV_BITS=32
+        SY_MAX_VOICES=128
+        SY_DELAY_FRAMES=32768
+        SY_UNI_CAP
+    )
+    target_link_libraries(infekt-juce-processor-test PRIVATE
+        infekt-fm1-juce
+        infekt_engine
+        infekt_patch
+        infektFonts
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+    )
+endif()

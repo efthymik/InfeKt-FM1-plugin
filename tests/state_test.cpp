@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* VST3 state round-trip test. */
+#include "plugin.h"
+#include "public.sdk/source/vst/hosting/eventlist.h"
+#include "public.sdk/source/vst/utility/memoryibstream.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+
+namespace {
+
+struct Result {
+    double energy = 0.0;
+    double hash = 0.0;
+};
+
+void setup(InfektProcessor& p)
+{
+    p.initialize(nullptr);
+    ProcessSetup setup{};
+    setup.processMode = kRealtime;
+    setup.symbolicSampleSize = kSample32;
+    setup.maxSamplesPerBlock = 512;
+    setup.sampleRate = 44100.0;
+    p.setupProcessing(setup);
+    p.setActive(true);
+}
+
+Result render(InfektProcessor& p, int note)
+{
+    EventList events(16);
+    Event on{};
+    on.type = Event::kNoteOnEvent;
+    on.noteOn.channel = 0;
+    on.noteOn.pitch = static_cast<int16>(note);
+    on.noteOn.velocity = 0.8f;
+    events.addEvent(on);
+
+    Result r;
+    float l[512], rr[512];
+    float* chans[2] = {l, rr};
+
+    for (int b = 0; b < 32; ++b) {
+        std::memset(l, 0, sizeof l);
+        std::memset(rr, 0, sizeof rr);
+        AudioBusBuffers out{};
+        out.numChannels = 2;
+        out.channelBuffers32 = chans;
+        ProcessData data{};
+        data.symbolicSampleSize = kSample32;
+        data.numSamples = 512;
+        data.numOutputs = 1;
+        data.outputs = &out;
+        data.inputEvents = &events;
+
+        if (p.process(data) != kResultOk)
+            break;
+        for (int i = 0; i < 512; ++i) {
+            r.energy += static_cast<double>(l[i]) * l[i] + static_cast<double>(rr[i]) * rr[i];
+            r.hash += (i + 1) * (static_cast<double>(l[i]) + 2.0 * rr[i]) + b;
+        }
+        events.clear();
+    }
+    return r;
+}
+
+} // namespace
+
+int main()
+{
+    InfektProcessor a;
+    setup(a);
+    a.setParamNormalized(40, 100.0 / 127.0);
+
+    ResizableMemoryIBStream state;
+    if (a.getState(&state) != kResultOk) {
+        std::fprintf(stderr, "getState failed\n");
+        return 1;
+    }
+    state.rewind();
+
+    InfektProcessor b;
+    setup(b);
+    if (b.setState(&state) != kResultOk) {
+        std::fprintf(stderr, "setState failed\n");
+        return 1;
+    }
+
+    const double cutoff = b.getParamNormalized(40);
+    const Result ra = render(a, 60);
+    const Result rb = render(b, 60);
+
+    std::printf("cutoff %.9f (expected %.9f)\n", cutoff, 100.0 / 127.0);
+    std::printf("a energy %.12g hash %.12g\n", ra.energy, ra.hash);
+    std::printf("b energy %.12g hash %.12g\n", rb.energy, rb.hash);
+
+    a.setActive(false);
+    a.terminate();
+    b.setActive(false);
+    b.terminate();
+
+    if (std::fabs(cutoff - 100.0 / 127.0) > 1e-6) {
+        std::fprintf(stderr, "state did not restore the parameter\n");
+        return 1;
+    }
+    if (ra.energy != rb.energy || ra.hash != rb.hash) {
+        std::fprintf(stderr, "state did not restore the render\n");
+        return 1;
+    }
+    std::printf("ok\n");
+    return 0;
+}

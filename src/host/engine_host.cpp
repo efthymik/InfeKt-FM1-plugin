@@ -1,0 +1,526 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "engine_host.h"
+#include "init_patch.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace infekt {
+
+namespace {
+constexpr int kBlock = 128;
+constexpr uint8_t kShimDefaults[8] = {0, 0, 100, 64, 0, 0, 0, 57};
+}
+
+EngineHost::EngineHost()
+{
+    for (int i = 0; i < 256; ++i)
+        patch_[i].store(INIT_PATCH[i], std::memory_order_relaxed);
+    patchVersion_.store(1, std::memory_order_relaxed);
+
+    for (auto& d : paramDirty_)
+        d.store(0, std::memory_order_relaxed);
+
+    for (int i = 0; i < 8; ++i)
+        shimmer_[i].store(kShimDefaults[i], std::memory_order_relaxed);
+    for (auto& route : shimRoutes_)
+        route.store(0, std::memory_order_relaxed);
+    wGlide_.store(5, std::memory_order_relaxed);
+    shimmerDirty_.store(false, std::memory_order_relaxed);
+    shimRoutesDirty_.store(false, std::memory_order_relaxed);
+}
+
+EngineHost::~EngineHost()
+{
+    if (synth_)
+        sy_all_off(synth_.get());
+    synth_.reset();
+}
+
+int EngineHost::latencyFor(double hostRate, int resampling)
+{
+    if (hostRate <= 0.0)
+        hostRate = kHardwareRate;
+    if (resampling <= kResamplerOff || hostRate == kHardwareRate)
+        return kBlock;
+    /* the input waits for the input resampler's look-ahead (host frames) and
+     * one engine block; the output resampler renders its look-ahead (engine
+     * frames) ahead of the output */
+    const SincDesign out = designSinc(kHardwareRate, hostRate, resampling);
+    const SincDesign in = designSinc(hostRate, kHardwareRate, resampling);
+    const double frames = (kBlock + out.half) * (hostRate / kHardwareRate) + in.half;
+    return static_cast<int>(std::lround(frames));
+}
+
+void EngineHost::setResampling(int mode)
+{
+    if (mode < kResamplerOff)
+        mode = kResamplerOff;
+    if (mode > kResamplerHigh)
+        mode = kResamplerHigh;
+    resampling_.store(mode, std::memory_order_relaxed);
+}
+
+void EngineHost::prepare(double sampleRate)
+{
+    if (sampleRate <= 0.0)
+        sampleRate = kHardwareRate;
+    hostRate_ = sampleRate;
+
+    /* One whole engine per instance and the resamplers' tables for every
+     * quality; allocation happens here (the message / prepare thread), never
+     * on the audio thread. */
+    synth_.reset(new sy_synth{});
+    int outHalf = 2, inHalf = 2;
+    if (hostRate_ != kHardwareRate) {   /* (at 44.1 kHz nothing is ever converted) */
+        for (int q = 0; q < 3; ++q) {
+            outKernels_[q].build(kHardwareRate, hostRate_, q + 1);
+            inKernels_[q].build(hostRate_, kHardwareRate, q + 1);
+            outHalf = std::max(outHalf, outKernels_[q].halfWidth());
+            inHalf = std::max(inHalf, inKernels_[q].halfWidth());
+        }
+    }
+    outRs_.allocate(outHalf, kBlock);
+    inRs_.allocate(inHalf, 1);
+
+    activeResampling_ = resampling_.load(std::memory_order_relaxed);
+    initEngine();
+}
+
+void EngineHost::initEngine()
+{
+    /* (no allocation: process() calls this when the engine rate changes) */
+    const int mode = activeResampling_;
+    const double rate = mode == kResamplerOff ? hostRate_ : kHardwareRate;
+    convert_ = rate != hostRate_;
+    engineRate_.store(rate, std::memory_order_relaxed);
+
+    sy_init(synth_.get(), static_cast<float>(rate));
+
+    /* The plugin is a desktop instrument: no reference's two-block note latency. */
+    synth_->opt = 0;
+    synth_->channel = -1;
+    synth_->max_voices = 32;      /* default; the pool bound is SY_MAX_VOICES (128), the MAX VOICES parameter may lower it */
+    synth_->uni_max = 12;
+    synth_->uni_mono = 12;
+    synth_->uni_auto = 0;
+    synth_->uni_steal = 1;
+    synth_->osc_clean = oscClean_.load(std::memory_order_relaxed) ? 1.f : 0.f;
+    synth_->flt_sm = filterSmooth_.load(std::memory_order_relaxed) ? 1 : 0;
+    const int voices = maxVoices_.load(std::memory_order_relaxed);
+    sy_set_max_voices(synth_.get(), voices);
+    lastMaxVoices_ = voices;
+
+    hyb_rv_set_full(synth_.get(), reverbFull_.load(std::memory_order_relaxed) ? 1 : 0);
+    uint8_t shim[8];
+    for (int i = 0; i < 8; ++i)
+        shim[i] = shimmer_[i].load(std::memory_order_relaxed);
+    const uint8_t wGlide = wGlide_.load(std::memory_order_relaxed) & 0x0F;
+    shim[6] = static_cast<uint8_t>((shim[6] & 1) | (((wGlide ^ 5) & 0x0F) << 1));
+    hyb_rv_shim(synth_.get(), shim);
+    for (int i = 0; i < 12; ++i) {
+        const uint8_t route = shimRoutes_[i].load(std::memory_order_relaxed);
+        synth_->shx_rt[i] = route <= 2 ? route : 0;
+    }
+    lastReverbFull_ = reverbFull_.load(std::memory_order_relaxed);
+    lastOscClean_ = oscClean_.load(std::memory_order_relaxed);
+    lastFilterSmooth_ = filterSmooth_.load(std::memory_order_relaxed);
+
+    fifoRead_ = 0;
+    fifoCount_ = 0;
+    inFill_ = 0;
+    lastInput_ = false;
+    std::memset(inBlockL_, 0, sizeof inBlockL_);
+    std::memset(inBlockR_, 0, sizeof inBlockR_);
+    std::memset(inAccL_, 0, sizeof inAccL_);
+    std::memset(inAccR_, 0, sizeof inAccR_);
+    if (convert_) {
+        outRs_.configure(&outKernels_[mode - 1], kHardwareRate, hostRate_);
+        inRs_.configure(&inKernels_[mode - 1], hostRate_, kHardwareRate);
+    }
+    appliedPatchVersion_ = 0;
+    applyPendingPatch();
+    applyPendingSwitches();
+}
+
+void EngineHost::applyPendingResampling()
+{
+    const int mode = resampling_.load(std::memory_order_relaxed);
+    if (mode == activeResampling_)
+        return;
+    activeResampling_ = mode;
+
+    const double rate = mode == kResamplerOff ? hostRate_ : kHardwareRate;
+    if (rate != engineRate_.load(std::memory_order_relaxed)) {
+        /* the engine rate changes: the engine starts again at the new rate
+         * (the notes stop; the patch and the settings are applied again) */
+        initEngine();
+        return;
+    }
+    if (convert_) {
+        /* the same rates, another quality: the converters start again */
+        outRs_.configure(&outKernels_[mode - 1], kHardwareRate, hostRate_);
+        inRs_.configure(&inKernels_[mode - 1], hostRate_, kHardwareRate);
+    }
+}
+
+void EngineHost::reset()
+{
+    if (!synth_)
+        return;
+    sy_all_off(synth_.get());
+    hyb_rv_reset(synth_.get());
+    fifoRead_ = 0;
+    fifoCount_ = 0;
+    inFill_ = 0;
+    lastInput_ = false;
+    std::memset(inBlockL_, 0, sizeof inBlockL_);
+    std::memset(inBlockR_, 0, sizeof inBlockR_);
+    std::memset(inAccL_, 0, sizeof inAccL_);
+    std::memset(inAccR_, 0, sizeof inAccR_);
+    outRs_.reset();
+    inRs_.reset();
+}
+
+void EngineHost::setPatch(const uint8_t* patch)
+{
+    if (!patch)
+        return;
+    for (int i = 0; i < 256; ++i)
+        patch_[i].store(patch[i], std::memory_order_relaxed);
+    patchVersion_.fetch_add(1, std::memory_order_release);
+}
+
+void EngineHost::getPatch(uint8_t* patch) const
+{
+    if (!patch)
+        return;
+    for (int i = 0; i < 256; ++i)
+        patch[i] = patch_[i].load(std::memory_order_relaxed);
+}
+
+void EngineHost::setParam(int byte, int value)
+{
+    if (byte < 0 || byte > 255)
+        return;
+    if (value < 0)
+        value = 0;
+    if (value > 127)
+        value = 127;
+    patch_[byte].store(static_cast<uint8_t>(value), std::memory_order_relaxed);
+    paramDirty_[byte >> 6].fetch_or(1ull << (byte & 63), std::memory_order_release);
+}
+
+void EngineHost::setPatchByteFromMidi(int byte, int value)
+{
+    if (byte < 0 || byte > 255)
+        return;
+    if (value < 0)
+        value = 0;
+    if (value > 127)
+        value = 127;
+    patch_[byte].store(static_cast<uint8_t>(value), std::memory_order_relaxed);
+}
+
+void EngineHost::setShimmer(const uint8_t* values)
+{
+    setShimmer(values, wGlide_.load(std::memory_order_relaxed));
+}
+
+void EngineHost::setShimmer(const uint8_t* values, uint8_t wGlide)
+{
+    if (!values)
+        return;
+    for (int i = 0; i < 8; ++i)
+        shimmer_[i].store(values[i], std::memory_order_relaxed);
+    wGlide_.store(static_cast<uint8_t>(wGlide & 0x0F), std::memory_order_relaxed);
+    shimmerDirty_.store(true, std::memory_order_release);
+}
+
+void EngineHost::setShimRoutes(const uint8_t* routes)
+{
+    if (!routes)
+        return;
+    for (int i = 0; i < 12; ++i)
+        shimRoutes_[i].store(static_cast<uint8_t>(routes[i] <= 2 ? routes[i] : 0),
+                             std::memory_order_relaxed);
+    shimRoutesDirty_.store(true, std::memory_order_release);
+}
+
+void EngineHost::getShimRoutes(uint8_t* routes) const
+{
+    if (!routes)
+        return;
+    for (int i = 0; i < 12; ++i)
+        routes[i] = shimRoutes_[i].load(std::memory_order_relaxed);
+}
+
+uint8_t EngineHost::getWGlide() const
+{
+    return wGlide_.load(std::memory_order_relaxed);
+}
+
+void EngineHost::setReverbFull(bool full)
+{
+    reverbFull_.store(full, std::memory_order_relaxed);
+}
+
+void EngineHost::setOscClean(bool clean)
+{
+    oscClean_.store(clean, std::memory_order_relaxed);
+}
+
+void EngineHost::setFilterSmooth(bool smooth)
+{
+    filterSmooth_.store(smooth, std::memory_order_relaxed);
+}
+
+void EngineHost::setMaxVoices(int voices)
+{
+    if (voices < 1)
+        voices = 1;
+    if (voices > 128)
+        voices = 128;
+    maxVoices_.store(voices, std::memory_order_relaxed);
+}
+
+void EngineHost::midi(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    if (synth_)
+        sy_midi(synth_.get(), status, d1, d2);
+}
+
+void EngineHost::clearOutput(float* outL, float* outR, int frames) const
+{
+    if (outL)
+        std::fill(outL, outL + frames, 0.0f);
+    if (outR)
+        std::fill(outR, outR + frames, 0.0f);
+}
+
+void EngineHost::applyPendingPatch()
+{
+    const uint32_t v = patchVersion_.load(std::memory_order_acquire);
+    if (v == appliedPatchVersion_)
+        return;
+
+    uint8_t tmp[256];
+    for (int i = 0; i < 256; ++i)
+        tmp[i] = patch_[i].load(std::memory_order_relaxed);
+
+    if (patchVersion_.load(std::memory_order_acquire) != v)
+        return; /* changed while copying; retry next block */
+
+    sy_all_off(synth_.get());
+    sy_load_patch(synth_.get(), tmp);
+    appliedPatchVersion_ = v;
+
+    for (auto& d : paramDirty_)
+        d.store(0, std::memory_order_release);
+}
+
+void EngineHost::applyPendingParams()
+{
+    for (int block = 0; block < 4; ++block) {
+        uint64_t bits = paramDirty_[block].fetch_and(0, std::memory_order_acq_rel);
+        while (bits) {
+            const int bit = __builtin_ctzll(bits);
+            bits &= bits - 1;
+            const int byte = block * 64 + bit;
+            const int value = patch_[byte].load(std::memory_order_relaxed);
+            sy_set_param(synth_.get(), byte, value);
+        }
+    }
+}
+
+void EngineHost::applyPendingSwitches()
+{
+    if (shimmerDirty_.exchange(false, std::memory_order_acq_rel)) {
+        uint8_t shim[8];
+        for (int i = 0; i < 8; ++i)
+            shim[i] = shimmer_[i].load(std::memory_order_relaxed);
+        const uint8_t wGlide = wGlide_.load(std::memory_order_relaxed) & 0x0F;
+        shim[6] = static_cast<uint8_t>((shim[6] & 1) | (((wGlide ^ 5) & 0x0F) << 1));
+        hyb_rv_shim(synth_.get(), shim);
+    }
+
+    if (shimRoutesDirty_.exchange(false, std::memory_order_acq_rel)) {
+        for (int i = 0; i < 12; ++i) {
+            const uint8_t route = shimRoutes_[i].load(std::memory_order_relaxed);
+            synth_->shx_rt[i] = route <= 2 ? route : 0;
+        }
+    }
+
+    const bool full = reverbFull_.load(std::memory_order_relaxed);
+    if (full != lastReverbFull_) {
+        hyb_rv_set_full(synth_.get(), full ? 1 : 0);
+        lastReverbFull_ = full;
+    }
+
+    const bool clean = oscClean_.load(std::memory_order_relaxed);
+    if (clean != lastOscClean_) {
+        synth_->osc_clean = clean ? 1.f : 0.f;
+        lastOscClean_ = clean;
+    }
+
+    const bool smooth = filterSmooth_.load(std::memory_order_relaxed);
+    if (smooth != lastFilterSmooth_) {
+        synth_->flt_sm = smooth ? 1 : 0;
+        lastFilterSmooth_ = smooth;
+    }
+
+    const int voices = maxVoices_.load(std::memory_order_relaxed);
+    if (voices != lastMaxVoices_) {
+        sy_set_max_voices(synth_.get(), voices);
+        lastMaxVoices_ = voices;
+    }
+}
+
+void EngineHost::process(const float* inL, const float* inR,
+                         float* outL, float* outR, int frames,
+                         const MidiEvent* events, int eventCount)
+{
+    if (!valid() || frames <= 0) {
+        if (frames > 0)
+            clearOutput(outL, outR, frames);
+        return;
+    }
+
+    applyPendingResampling();
+
+    const bool input = inL != nullptr || inR != nullptr;
+    if (!input && lastInput_) {
+        /* (the input bus went away: a stale half block is not mixed in) */
+        inFill_ = 0;
+        std::memset(inBlockL_, 0, sizeof inBlockL_);
+        std::memset(inBlockR_, 0, sizeof inBlockR_);
+        inRs_.reset();
+    }
+    lastInput_ = input;
+
+    applyPendingPatch();
+    applyPendingParams();
+    applyPendingSwitches();
+
+    if (convert_)
+        processConverted(inL, inR, outL, outR, frames, events, eventCount, input);
+    else
+        processDirect(inL, inR, outL, outR, frames, events, eventCount, input);
+}
+
+void EngineHost::collectInput(float l, float r)
+{
+    inAccL_[inFill_] = l;
+    inAccR_[inFill_] = r;
+    if (++inFill_ == kBlock) {
+        std::memcpy(inBlockL_, inAccL_, sizeof inBlockL_);
+        std::memcpy(inBlockR_, inAccR_, sizeof inBlockR_);
+        inFill_ = 0;
+    }
+}
+
+void EngineHost::processDirect(const float* inL, const float* inR,
+                               float* outL, float* outR, int frames,
+                               const MidiEvent* events, int eventCount, bool input)
+{
+    int pos = 0;
+    int ev = 0;
+
+    while (pos < frames) {
+        while (ev < eventCount && events[ev].sampleOffset <= pos) {
+            handleEvent(events[ev]);
+            ++ev;
+        }
+
+        if (fifoCount_ == 0) {
+            /* The last completed 128 input frames go with this block: one
+             * block's latency, as the host is told. Without the input bus the
+             * part's input is silence (a null pointer, the engine's own skip). */
+            sy_render(synth_.get(), fifoL_, fifoR_,
+                      input ? inBlockL_ : nullptr, input ? inBlockR_ : nullptr);
+            fifoRead_ = 0;
+            fifoCount_ = kBlock;
+        }
+
+        const int n = std::min(fifoCount_, frames - pos);
+        if (input) {
+            /* Collect this call's input for the next block before the output
+             * overwrites it: a host may hand input and output in one buffer. */
+            for (int i = 0; i < n; ++i)
+                collectInput(inL ? inL[pos + i] : 0.0f, inR ? inR[pos + i] : 0.0f);
+        }
+        if (outL)
+            std::memcpy(outL + pos, fifoL_ + fifoRead_, static_cast<std::size_t>(n) * sizeof(float));
+        if (outR)
+            std::memcpy(outR + pos, fifoR_ + fifoRead_, static_cast<std::size_t>(n) * sizeof(float));
+        pos += n;
+        fifoRead_ += n;
+        fifoCount_ -= n;
+    }
+
+    /* The events after the last render's position belong to the next block:
+     * queued now, the engine takes them at its next render, as it would have
+     * if they had been handed over then. */
+    while (ev < eventCount) {
+        handleEvent(events[ev]);
+        ++ev;
+    }
+}
+
+void EngineHost::processConverted(const float* inL, const float* inR,
+                                  float* outL, float* outR, int frames,
+                                  const MidiEvent* events, int eventCount, bool input)
+{
+    /* Frame by frame, so the result does not depend on how the host splits
+     * its calls: the input frame goes in first (a host may hand input and
+     * output in one buffer), then the output frame comes out, rendering an
+     * engine block whenever the output resampler needs more. */
+    int ev = 0;
+    for (int i = 0; i < frames; ++i) {
+        if (input) {
+            inRs_.push(inL ? inL[i] : 0.0f, inR ? inR[i] : 0.0f);
+            while (inRs_.ready()) {
+                float l, r;
+                inRs_.pull(l, r);
+                collectInput(l, r);
+            }
+        }
+
+        while (!outRs_.ready()) {
+            while (ev < eventCount && events[ev].sampleOffset <= i) {
+                handleEvent(events[ev]);
+                ++ev;
+            }
+            sy_render(synth_.get(), blockL_, blockR_,
+                      input ? inBlockL_ : nullptr, input ? inBlockR_ : nullptr);
+            outRs_.push(blockL_, blockR_, kBlock);
+        }
+
+        float l, r;
+        outRs_.pull(l, r);
+        if (outL)
+            outL[i] = l;
+        if (outR)
+            outR[i] = r;
+    }
+
+    while (ev < eventCount) {
+        handleEvent(events[ev]);
+        ++ev;
+    }
+}
+
+void EngineHost::handleEvent(const MidiEvent& e)
+{
+    sy_midi(synth_.get(), e.status, e.d1, e.d2);
+    /* The engine writes a controller 0..119 (not the mod wheel or the pedal)
+     * into its patch byte (synth.c apply_event): mirror it, so the patch a
+     * host saves holds it too. */
+    if ((e.status & 0xF0) == 0xB0 && e.d1 < 120 && e.d1 != 1 && e.d1 != 64) {
+        patch_[e.d1].store(static_cast<uint8_t>(e.d2 & 0x7F), std::memory_order_relaxed);
+        ccEdits_.fetch_add(1, std::memory_order_release);
+    }
+}
+
+} // namespace infekt
