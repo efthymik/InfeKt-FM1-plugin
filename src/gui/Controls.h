@@ -1,0 +1,131 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The editor's controls, each bound to one parameter through a
+ * juce::ParameterAttachment: a knob (with its value beside it for knobv), a
+ * combo (a patch byte that can carry a shimmer route offers SHIM AMT / SHIM
+ * MOD too), an LED toggle, and the matrix's amount slider.  A control paints
+ * its label under itself (the value while a plain knob is touched) and tells
+ * the editor's display what is being edited. */
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+#include <memory>
+
+#include "ui_layout.h"
+
+namespace infekt::gui {
+
+/* what the controls share with the editor */
+struct ControlContext {
+    juce::AudioProcessorValueTreeState& state;
+    std::function<bool()> reverbMode;
+    std::function<void(const juce::String& name, const juce::String& value)> showParam;
+};
+
+class ParamControl : public juce::Component {
+public:
+    ParamControl(ControlContext& context, const ui::Control& spec, bool small);
+    ~ParamControl() override;
+
+    const ui::Control& spec() const { return spec_; }
+
+    /* the delay / reverb mode changed: labels, ranges, dimming */
+    virtual void refresh();
+
+    void paint(juce::Graphics&) override;
+    void mouseEnter(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
+
+protected:
+    bool reverb() const { return context_.reverbMode(); }
+    juce::String label() const;
+    juce::String name() const;
+    int value() const { return value_; }
+    void touched();
+    /* the derived constructor's last call: the first value, the first refresh */
+    void start();
+    /* the label line's area; the value is shown there instead while hot */
+    juce::Rectangle<int> labelArea() const;
+    virtual bool showsValueInLabel() const { return false; }
+    virtual void valueChanged() {}
+    virtual void hotChanged() {}
+
+    ControlContext& context_;
+    const ui::Control& spec_;
+    const bool small_;
+    juce::RangedAudioParameter* parameter_ = nullptr;
+    std::unique_ptr<juce::ParameterAttachment> attachment_;
+    int value_ = 0;
+    bool hot_ = false;
+    bool dragging_ = false;
+};
+
+class KnobControl final : public ParamControl {
+public:
+    KnobControl(ControlContext& context, const ui::Control& spec, bool small);
+    void refresh() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+private:
+    bool showsValueInLabel() const override { return spec_.type == ui::Ctl::knob; }
+    void valueChanged() override;
+    void hotChanged() override;
+    void updateRange();
+
+    juce::Slider slider_;
+    bool updating_ = false;
+};
+
+class ComboControl final : public ParamControl {
+public:
+    /* bare: no label (the matrix's columns) */
+    ComboControl(ControlContext& context, const ui::Control& spec, bool bare = false);
+    void refresh() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+private:
+    void valueChanged() override;
+    void rebuild();
+
+    const bool bare_;
+    const int route_;                  /* the shimmer route this byte carries, else -1 */
+    juce::RangedAudioParameter* routeParameter_ = nullptr;
+    std::unique_ptr<juce::ParameterAttachment> routeAttachment_;
+    int routeValue_ = 0;
+    juce::ComboBox combo_;
+    bool updating_ = false;
+};
+
+class ToggleControl final : public ParamControl {
+public:
+    ToggleControl(ControlContext& context, const ui::Control& spec);
+    void resized() override;
+
+private:
+    void valueChanged() override;
+
+    juce::ToggleButton button_;
+};
+
+/* the matrix's amount: a horizontal bipolar slider and its value */
+class AmountControl final : public ParamControl {
+public:
+    AmountControl(ControlContext& context, const ui::Control& spec, int valueWidth);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+private:
+    void valueChanged() override;
+
+    const int valueWidth_;
+    juce::Slider slider_;
+    bool updating_ = false;
+};
+
+std::unique_ptr<ParamControl> makeControl(ControlContext& context, const ui::Control& spec, bool small);
+
+} // namespace infekt::gui

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>InfeKt-FM1 GUI mockup</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bar">
+  <b>MOCKUP</b>
+  <label>Plugin scale
+    <select id="scale">
+      <option value="0.9">90%</option>
+      <option value="1" selected>100%</option>
+      <option value="1.1">110%</option>
+      <option value="1.25">125%</option>
+      <option value="1.5">150%</option>
+    </select>
+  </label>
+  <label>View
+    <select id="view">
+      <option value="fit">fit to this window</option>
+      <option value="px">actual pixels</option>
+      <option value="720">inside a 1280x720 screen</option>
+    </select>
+  </label>
+  <span>Same layout tables as the plugin (resources/ui/layout.json). Drag knobs (Shift fine), wheel steps, double-click resets.</span>
+</div>
+<div id="stage">
+  <div id="screen">
+    <div class="daw-title" id="dawTitle">Track 1 / InfeKt-FM1</div>
+    <div id="host"><div id="canvas"></div></div>
+    <div class="taskbar"></div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="layout.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

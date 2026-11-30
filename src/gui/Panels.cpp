@@ -1,0 +1,366 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "Panels.h"
+
+#include "AppSettings.h"
+#include "InfektLookAndFeel.h"
+#include "LayoutEngine.h"
+#include "ParamFormat.h"
+
+#include <cmath>
+#include <cstring>
+
+namespace infekt::gui {
+
+namespace m = ui::metrics;
+using LF = InfektLookAndFeel;
+
+namespace {
+
+void drawArrow(juce::Graphics& g, float x, float cy, float length)
+{
+    juce::Path p;
+    p.startNewSubPath(x, cy);
+    p.lineTo(x + length, cy);
+    p.startNewSubPath(x + length - 3.5f, cy - 3.5f);
+    p.lineTo(x + length, cy);
+    p.lineTo(x + length - 3.5f, cy + 3.5f);
+    g.setColour(LF::colour(ui::theme::hint));
+    g.strokePath(p, juce::PathStrokeType(1.4f));
+}
+
+juce::String patchId(int byte)
+{
+    return "p" + juce::String(byte).paddedLeft('0', 3);
+}
+
+} // namespace
+
+/* ------------------------------------------------------------ SectionPanel */
+
+SectionPanel::SectionPanel(ControlContext& context, int section)
+    : context_(context), section_(ui::kSections[section])
+{
+    auto add = [this](int index) {
+        auto control = makeControl(context_, ui::kControls[index], section_.small);
+        addAndMakeVisible(*control);
+        controls_.push_back(std::move(control));
+        controlIndex_.push_back(index);
+    };
+    if (section_.kind == ui::Kind::rows) {
+        for (int r = 0; r < section_.rowCount; ++r) {
+            const ui::Row& row = ui::kRows[section_.firstRow + r];
+            for (int i = 0; i < row.count; ++i)
+                add(row.first + i);
+        }
+    } else if (section_.kind == ui::Kind::grid) {
+        for (int i = 0; i < section_.itemCount; ++i)
+            add(section_.firstItem + i);
+    }
+}
+
+juce::Rectangle<int> SectionPanel::body() const
+{
+    return layout::bodyOf(getLocalBounds());
+}
+
+void SectionPanel::refresh()
+{
+    for (auto& c : controls_)
+        c->refresh();
+}
+
+void SectionPanel::resized()
+{
+    std::vector<layout::Placed> placed;
+    separators_.clear();
+    if (section_.kind == ui::Kind::rows)
+        layout::layoutRows(section_, body(), placed, separators_);
+    else if (section_.kind == ui::Kind::grid)
+        layout::layoutGrid(section_, body(), placed);
+    for (const auto& p : placed) {
+        for (std::size_t i = 0; i < controls_.size(); ++i) {
+            if (controlIndex_[i] == p.index) {
+                controls_[i]->setBounds(p.bounds);
+                break;
+            }
+        }
+    }
+    layoutBody();
+}
+
+void SectionPanel::paint(juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour(LF::colour(ui::theme::panel));
+    g.fillRoundedRectangle(bounds, 4.0f);
+
+    {
+        /* the header strip, inside the rounded frame */
+        juce::Graphics::ScopedSaveState saved(g);
+        juce::Path clip;
+        clip.addRoundedRectangle(bounds, 4.0f);
+        g.reduceClipRegion(clip);
+        g.setColour(LF::colour(ui::theme::panelHead));
+        g.fillRect(0, 0, getWidth(), m::secHead);
+        g.setColour(LF::colour(ui::theme::panelLine));
+        g.fillRect(0, m::secHead - 1, getWidth(), 1);
+    }
+
+    g.setColour(juce::Colour(section_.argb));
+    g.fillRoundedRectangle(8.0f, 5.0f, 3.0f, 11.0f, 1.0f);
+    g.setColour(LF::colour(ui::theme::title));
+    g.setFont(LF::font(m::fTitle, LF::bold, 0.08f));
+    g.drawText(section_.title, juce::Rectangle<int>(17, 0, getWidth() - 25, m::secHead - 1),
+               juce::Justification::centredLeft, false);
+    if (section_.hint[0] != '\0') {
+        g.setColour(LF::colour(ui::theme::hint));
+        g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
+        g.drawText(section_.hint, juce::Rectangle<int>(0, 0, getWidth() - 9, m::secHead - 1),
+                   juce::Justification::centredRight, false);
+    }
+
+    const auto b = body();
+    g.setColour(LF::colour(ui::theme::sep));
+    for (const int y : separators_)
+        g.fillRect(b.getX(), y, b.getWidth(), 1);
+
+    paintBody(g);
+
+    g.setColour(LF::colour(ui::theme::panelLine));
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 1.0f);
+}
+
+/* ------------------------------------------------------------ MatrixSection */
+
+MatrixSection::MatrixSection(ControlContext& context, int section)
+    : SectionPanel(context, section)
+{
+    static const char* const kParts[3] = {"SOURCE", "DESTINATION", "AMOUNT"};
+    for (int i = 0; i < 9; ++i) {
+        const ui::MatrixSlot& def = ui::kMatrix[i];
+        Slot& slot = slots_[static_cast<std::size_t>(i)];
+        const int bytes[3] = {def.source, def.dest, def.amount};
+        for (int k = 0; k < 3; ++k) {
+            slot.ids[k] = patchId(bytes[k]);
+            slot.names[k] = "MATRIX " + juce::String(def.slot) + " " + kParts[k];
+            slot.specs[k] = ui::Control{slot.ids[k].toRawUTF8(), kParts[k], slot.names[k].toRawUTF8(), "",
+                                        k == 2 ? ui::Ctl::knob : ui::Ctl::combo, 0, 1, ui::Ctx::none};
+        }
+        if (def.sharedSource) {
+            if (auto* p = context_.state.getParameter(slot.ids[0])) {
+                slot.sharedSource = std::make_unique<juce::ParameterAttachment>(
+                    *p, [this, i](float v) {
+                        slots_[static_cast<std::size_t>(i)].sharedValue = static_cast<int>(std::lround(v));
+                        repaint();
+                    });
+                slot.sharedSource->sendInitialUpdate();
+            }
+        } else {
+            slot.source = std::make_unique<ComboControl>(context_, slot.specs[0], true);
+            addAndMakeVisible(*slot.source);
+        }
+        slot.dest = std::make_unique<ComboControl>(context_, slot.specs[1], true);
+        addAndMakeVisible(*slot.dest);
+        slot.amount = std::make_unique<AmountControl>(context_, slot.specs[2], layout::kMatrixValueW);
+        addAndMakeVisible(*slot.amount);
+    }
+}
+
+void MatrixSection::layoutBody()
+{
+    const auto b = body();
+    const auto cols = layout::matrixColumns(b);
+    for (int i = 0; i < 9; ++i) {
+        Slot& slot = slots_[static_cast<std::size_t>(i)];
+        const auto row = layout::matrixRow(b, i);
+        const int cy = row.getY() + layout::round((row.getHeight() - m::comboH) / 2.0);
+        if (slot.source)
+            slot.source->setBounds(cols.x[1], cy, cols.sourceWidth, m::comboH);
+        slot.dest->setBounds(cols.x[3], cy, cols.destWidth, m::comboH);
+        slot.amount->setBounds(cols.x[4], row.getY(),
+                               cols.x[5] + layout::kMatrixValueW - cols.x[4], row.getHeight());
+    }
+}
+
+void MatrixSection::paintBody(juce::Graphics& g)
+{
+    const auto b = body();
+    const auto cols = layout::matrixColumns(b);
+
+    g.setColour(LF::colour(ui::theme::hint));
+    g.setFont(LF::font(m::fMatrixHead, LF::bold, 0.1f));
+    const int headY = b.getY();
+    g.drawText("SLOT", cols.x[0], headY, layout::kMatrixSlotW, layout::kMatrixHeadH,
+               juce::Justification::centredLeft, false);
+    g.drawText("SOURCE", cols.x[1], headY, cols.sourceWidth, layout::kMatrixHeadH,
+               juce::Justification::centredLeft, false);
+    g.drawText("DESTINATION", cols.x[3], headY, cols.destWidth, layout::kMatrixHeadH,
+               juce::Justification::centredLeft, false);
+    g.drawText("AMOUNT", cols.x[4], headY, layout::kMatrixAmountW, layout::kMatrixHeadH,
+               juce::Justification::centredLeft, false);
+
+    for (int i = 0; i < 9; ++i) {
+        const auto row = layout::matrixRow(b, i);
+        if (i < 8) {
+            g.setColour(LF::colour(ui::theme::sep));
+            g.fillRect(b.getX(), row.getBottom() - 1, b.getWidth(), 1);
+        }
+        g.setColour(LF::colour(ui::theme::label));
+        g.setFont(LF::font(m::fMatrixSlot, LF::bold));
+        g.drawText(ui::kMatrix[i].slot, cols.x[0], row.getY(), layout::kMatrixSlotW, row.getHeight(),
+                   juce::Justification::centredLeft, false);
+
+        const Slot& slot = slots_[static_cast<std::size_t>(i)];
+        if (slot.sharedSource) {
+            g.setColour(LF::colour(ui::theme::hint));
+            g.setFont(LF::font(m::fCombo, LF::medium));
+            g.drawText("SAME: " + formatValue(slot.ids[0], slot.sharedValue, false),
+                       cols.x[1] + 6, row.getY(), cols.sourceWidth - 6, row.getHeight(),
+                       juce::Justification::centredLeft, false);
+        }
+        drawArrow(g, static_cast<float>(cols.x[2]) + 1.0f,
+                  static_cast<float>(row.getY()) + row.getHeight() * 0.5f, 11.0f);
+    }
+}
+
+/* ------------------------------------------------------------ ChainSection */
+
+ChainSection::ChainSection(ControlContext& context, int section)
+    : SectionPanel(context, section)
+{
+    static const char* const kWatched[] = {"p101", "p228", "p105", "p112", "s0", "p213"};
+    for (const char* id : kWatched) {
+        if (auto* p = context_.state.getParameter(id)) {
+            watches_.push_back(std::make_unique<juce::ParameterAttachment>(
+                *p, [this](float) { repaint(); }));
+        }
+    }
+}
+
+int ChainSection::valueOf(const char* id) const
+{
+    if (auto* v = context_.state.getRawParameterValue(id))
+        return static_cast<int>(std::lround(v->load()));
+    return 0;
+}
+
+bool ChainSection::active(const char* activity) const
+{
+    if (std::strcmp(activity, "input") == 0) return valueOf("p101") > 0;
+    if (std::strcmp(activity, "dist") == 0) return valueOf("p228") > 0;
+    if (std::strcmp(activity, "chorus") == 0) return valueOf("p105") > 0;
+    if (std::strcmp(activity, "delay") == 0) return valueOf("p112") > 0;
+    if (std::strcmp(activity, "shimmer") == 0) return isReverbMode(valueOf("p112")) && valueOf("s0") > 0;
+    if (std::strcmp(activity, "phaser") == 0) return valueOf("p213") > 0;
+    return true;   /* (the EQ and the output are always in the chain) */
+}
+
+void ChainSection::paintBody(juce::Graphics& g)
+{
+    const auto boxes = layout::layoutChain(body());
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        const ui::ChainNode& node = ui::kChain[i];
+        const auto r = boxes[i];
+        if (i > 0 && ui::kChain[i - 1].line == node.line)
+            drawArrow(g, static_cast<float>(r.getX() - layout::kChainArrowW + 4),
+                      static_cast<float>(r.getY()) + layout::kChainNodeH * 0.5f, 10.0f);
+        const bool live = active(node.activity);
+        g.setColour(LF::colour(ui::theme::well));
+        g.fillRoundedRectangle(r.toFloat(), 3.0f);
+        g.setColour(LF::colour(live ? ui::theme::accent : ui::theme::wellLine));
+        g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 3.0f, 1.0f);
+        g.setColour(live ? juce::Colours::white : LF::colour(ui::theme::hint));
+        g.setFont(LF::font(m::fChain, LF::bold, 0.04f));
+        g.drawText(node.label, r, juce::Justification::centred, false);
+    }
+}
+
+/* ------------------------------------------------------------ PatchSection */
+
+PatchSection::PatchSection(ControlContext& context, int section,
+                           std::function<juce::String()> sourceText,
+                           std::function<juce::String()> patchName,
+                           std::function<void(const juce::String&)> setPatchName)
+    : SectionPanel(context, section),
+      sourceText_(std::move(sourceText)),
+      patchName_(std::move(patchName)),
+      setPatchName_(std::move(setPatchName))
+{
+    name_.setFont(LF::font(13.0f, LF::bold, 0.04f));
+    name_.setInputRestrictions(10, " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                   "[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+    name_.setIndents(8, 5);
+    name_.onTextChange = [this] {
+        if (setPatchName_)
+            setPatchName_(name_.getText());
+    };
+    name_.onReturnKey = [this] { unfocusAllComponents(); };
+    name_.onEscapeKey = [this] { unfocusAllComponents(); };
+    addAndMakeVisible(name_);
+    update();
+}
+
+void PatchSection::layoutBody()
+{
+    const auto b = body();
+    name_.setBounds(b.getX() + 62, b.getY() + 8, 170, 26);
+}
+
+void PatchSection::update()
+{
+    if (!name_.hasKeyboardFocus(true) && patchName_) {
+        const auto current = patchName_();
+        if (name_.getText() != current)
+            name_.setText(current, juce::dontSendNotification);
+    }
+    const auto source = sourceText_ ? sourceText_() : juce::String();
+    if (source != shownSource_) {
+        shownSource_ = source;
+        repaint();
+    }
+}
+
+void PatchSection::paintBody(juce::Graphics& g)
+{
+    const auto b = body();
+    g.setFont(LF::font(m::fInfo, LF::bold, 0.06f));
+    g.setColour(LF::colour(ui::theme::hint));
+    g.drawText("NAME", b.getX() + 8, b.getY() + 8, 50, 26, juce::Justification::centredLeft, false);
+
+    const juce::String lines[4][2] = {
+        {"SOURCE", shownSource_},
+        {"BANKS", "FACTORY A / B READ-ONLY"},
+        {"SAVE AS", "WRITES A USER .SYX FILE"},
+        {"FOLDER", paths::patchesDir().getFullPathName()},
+    };
+    for (int i = 0; i < 4; ++i) {
+        const int y = b.getY() + 46 + i * 22;
+        g.setColour(LF::colour(ui::theme::hint));
+        g.setFont(LF::font(m::fInfo, LF::bold, 0.06f));
+        g.drawText(lines[i][0], b.getX() + 8, y, 70, 18, juce::Justification::centredLeft, false);
+        g.setColour(LF::colour(ui::theme::title));
+        g.setFont(LF::font(m::fInfo, LF::bold));
+        g.drawText(lines[i][1], b.getX() + 80, y, b.getWidth() - 88, 18,
+                   juce::Justification::centredLeft, true);
+    }
+}
+
+std::unique_ptr<SectionPanel> makeSection(ControlContext& context, int section,
+                                          std::function<juce::String()> sourceText,
+                                          std::function<juce::String()> patchName,
+                                          std::function<void(const juce::String&)> setPatchName)
+{
+    switch (ui::kSections[section].kind) {
+    case ui::Kind::matrix:
+        return std::make_unique<MatrixSection>(context, section);
+    case ui::Kind::chain:
+        return std::make_unique<ChainSection>(context, section);
+    case ui::Kind::patch:
+        return std::make_unique<PatchSection>(context, section, std::move(sourceText),
+                                              std::move(patchName), std::move(setPatchName));
+    default:
+        return std::make_unique<SectionPanel>(context, section);
+    }
+}
+
+} // namespace infekt::gui

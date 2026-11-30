@@ -1,0 +1,49 @@
+/* InfeKt-FM1 GUI mockup. Everything inside #canvas is absolutely positioned
+ * from the shared layout tables; colours come from window.UI.theme. Only flat
+ * fills, 1 px outlines, arcs and text: what the JUCE editor draws. */
+@font-face { font-family: "Manrope"; font-weight: 400; src: url("fonts/Manrope-400-Regular.ttf"); }
+@font-face { font-family: "Manrope"; font-weight: 500; src: url("fonts/Manrope-500-Medium.ttf"); }
+@font-face { font-family: "Manrope"; font-weight: 700; src: url("fonts/Manrope-700-Bold.ttf"); }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #06080b; font-family: "Manrope", sans-serif; }
+
+#bar { position: fixed; inset: 0 0 auto 0; height: 34px; display: flex; gap: 14px; align-items: center; padding: 0 12px;
+  background: #000; border-bottom: 1px solid #222; font: 500 13px system-ui, sans-serif; color: #aaa; z-index: 10; }
+#bar b { color: #ddd; }
+#bar select { font: inherit; color: #ddd; background: #111; border: 1px solid #333; border-radius: 4px; padding: 2px 4px; }
+#stage { position: absolute; inset: 34px 0 0 0; overflow: auto; display: grid; place-items: center; }
+#screen { position: relative; }
+#screen.frame720 { width: 1280px; height: 720px; background: repeating-linear-gradient(45deg, #0c0f14 0 12px, #0a0c10 12px 24px);
+  outline: 2px dashed #3d4a5c; }
+.taskbar, .daw-title { display: none; position: absolute; }
+#screen.frame720 .taskbar { display: block; left: 0; right: 0; bottom: 0; height: 40px; background: #1a1d22; border-top: 1px solid #333; }
+#screen.frame720 .daw-title { display: block; height: 30px; background: #2a2d33; color: #bbb; font: 500 12px system-ui; padding: 7px 10px; }
+#host { position: absolute; transform-origin: 0 0; }
+#screen:not(.frame720) #host { position: relative; }
+
+#canvas { position: relative; width: 1120px; height: 620px; overflow: hidden; user-select: none; background: var(--bg); }
+#canvas div, #canvas span, #canvas select, #canvas button, #canvas input { position: absolute; margin: 0; }
+.txt { white-space: nowrap; overflow: hidden; line-height: 1; display: flex; align-items: center; }
+.c { justify-content: center; }
+.r { justify-content: flex-end; }
+
+.sec { background: var(--panel); border: 1px solid var(--panelLine); border-radius: 4px; }
+.sechead { background: var(--panelHead); border-bottom: 1px solid var(--panelLine); border-radius: 3px 3px 0 0; }
+.ctl.off { opacity: .35; }
+.combo { appearance: none; background: var(--well); border: 1px solid var(--wellLine); border-radius: 3px; color: var(--wellText);
+  font-family: Manrope; font-weight: 700; padding: 0 16px 0 6px; cursor: pointer; }
+.combo:hover { border-color: var(--knobRimHot); }
+.combo option { background: #1b2129; color: #eef2f7; }
+.led { background: var(--led); border: 1px solid var(--wellLine); border-radius: 3px; cursor: pointer; padding: 0; }
+.led:hover { border-color: var(--knobRimHot); }
+.btn { background: var(--button); border: 1px solid var(--buttonLine); border-radius: 3px; color: var(--buttonText);
+  font-family: Manrope; font-weight: 700; cursor: pointer; padding: 0; }
+.btn:hover { border-color: var(--buttonHot); color: #fff; }
+.tab { background: var(--tab); border: 1px solid var(--tabLine); border-bottom: 0; border-radius: 4px 4px 0 0; color: var(--tabText);
+  font-family: Manrope; font-weight: 700; cursor: pointer; padding: 0; }
+.tab.on { background: var(--tabOn); border-color: var(--tabOnLine); color: var(--tabOnText); }
+.namef { background: var(--well); border: 1px solid var(--wellLine); border-radius: 3px; color: var(--wellText);
+  font-family: Manrope; font-weight: 700; padding: 0 8px; }
+svg.k { position: absolute; cursor: ns-resize; overflow: visible; }
+.hs { cursor: ew-resize; }
