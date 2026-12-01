@@ -1,0 +1,145 @@
+# Building on Linux
+
+The build is CMake-based and has been built with GCC 11 on Ubuntu 20.04 and with
+newer GCC on current distributions. Clang works too. You need CMake 3.25 or
+newer; Ninja is optional (without it, drop `-G Ninja` and CMake uses Makefiles).
+
+## 1. Dependencies
+
+Ubuntu/Debian package names (JUCE 8's list; skip what is already installed):
+
+```sh
+sudo apt update
+sudo apt install build-essential git ninja-build pkg-config \
+    libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
+    libfreetype-dev libfontconfig1-dev \
+    libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+    libxrandr-dev libxrender-dev \
+    libwebkit2gtk-4.1-dev \
+    libglu1-mesa-dev mesa-common-dev
+```
+
+On older distributions use `libwebkit2gtk-4.0-dev` and `libfreetype6-dev`
+instead; JUCE 8 falls back to WebKit 4.0 when 4.1 is absent. The WebKit packages
+are only needed for the JUCE editor, not for the raw VST3 or the tests.
+
+## 2. The VST3 SDK
+
+The SDK is not vendored; a script fetches the pinned revision into
+`third_party/vst3sdk`:
+
+```sh
+./tools/fetch_vst3sdk.sh
+```
+
+The pinned commit is in `third_party/vst3sdk.commit`. JUCE 8.0.15 and
+`clap-juce-extensions` are fetched by CMake at configure time, so the first
+configure needs network access.
+
+## 3. Configure and build
+
+Full build (raw VST3, JUCE VST3/CLAP/Standalone and the tests):
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)" -- -k 0
+```
+
+Pick a compiler explicitly if the default is not the one you want:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_COMPILER=gcc-11 -DCMAKE_CXX_COMPILER=g++-11
+```
+
+`-- -k 0` keeps Ninja going after an error so one build reports all of them
+(with Makefiles use `-- -k`). If you change compiler later, delete `build/`
+first: CMake caches the compiler.
+
+Useful options:
+
+| Option | Effect |
+|---|---|
+| `-DINFEKT_JUCE=OFF` | raw VST3, tests and the validator target only — no JUCE, no editor |
+| `-DINFEKT_CLAP=OFF` | JUCE VST3 and Standalone, without CLAP |
+| `-DINFEKT_JUCE_DIR=/path/to/JUCE` | use a local JUCE instead of fetching it |
+| `-DINFEKT_CLAP_EXT_DIR=/path/to/clap-juce-extensions` | use a local checkout |
+
+## 4. Outputs
+
+```text
+build/VST3/Release/InfeKt-FM1.vst3
+build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
+build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
+build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
+```
+
+Building a single target is faster while iterating:
+
+```sh
+cmake --build build --target infekt-fm1              # raw VST3
+cmake --build build --target infekt-fm1-juce_VST3    # JUCE VST3
+cmake --build build --target infekt_resampler_test   # one test binary
+```
+
+## 5. Tests
+
+The tests are plain binaries; there is no CTest registration, so run them
+directly:
+
+```sh
+for t in render state state_extension ab_plugin midi patch factory_render \
+         factory_plugin voices input multi_instance events resampler; do
+    echo "== infekt_${t}_test"
+    ./build/infekt_${t}_test || echo "FAILED: $t"
+done
+```
+
+With the JUCE build there is also a processor test that instantiates the plugin,
+runs audio through it and renders the editor:
+
+```sh
+./build/infekt-juce-processor-test_artefacts/Release/infekt-juce-processor-test
+```
+
+It writes PNG snapshots of every editor page, at three scales, plus the patch
+browser to `/tmp/infekt-gui/`. They can be compared with the HTML mockup by
+opening `mockup/index.html` in a browser.
+
+## 6. Validate the VST3 builds
+
+```sh
+./build/bin/Release/validator build/VST3/Release/InfeKt-FM1.vst3
+./build/bin/Release/validator build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
+```
+
+Both should pass 47/47 tests.
+
+## 7. Install and try
+
+```sh
+./build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
+
+mkdir -p ~/.vst3 ~/.clap
+cp -r build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3 ~/.vst3/
+cp build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap ~/.clap/
+```
+
+The raw SDK build also creates a symlink at `~/.vst3/InfeKt-FM1.vst3` when
+`SMTG_CREATE_PLUGIN_LINK` is enabled.
+
+## 8. Things to check by hand
+
+- The engine runs at 44.1 kHz with resampling on; `RESAMPLING` is on the
+  ARP / SETTINGS page under ENGINE. At a 48 kHz host the status line reads
+  ENGINE 44.1 kHz / HOST 48 kHz and the reported latency is 216 frames with the
+  default (High) converter, 128 with resampling off.
+- The reverb's length and colour are the same in a 48 kHz session as at
+  44.1 kHz while resampling is on. With it off, the reverb runs fast — that is
+  the documented behaviour, not a fault (see the manual).
+- A fast passage of short notes does not drop notes, whatever the host buffer
+  size.
+- A MIDI CC mapped to a patch byte (for example CC 40 to cutoff) moves the
+  control and is saved with the project.
+- Projects saved by an older build load and play as they did (they come back
+  with resampling off).
