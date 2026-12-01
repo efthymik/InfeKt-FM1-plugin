@@ -4,6 +4,8 @@ A VST3/CLAP instrument built on the **InfeKt-FM1** synthesizer engine, with a cu
 
 The engine is used as-is. Each plugin instance gets its own complete engine and FX chain (distortion, chorus, phaser, EQ, delay, reverb, shimmer). There is no multitimbrality and no sharing between instances.
 
+For a player's guide to the instrument — oscillators, filters, routings, effects and every control — see **[MANUAL.md](MANUAL.md)**.
+
 ## Status
 
 This is the first working cut:
@@ -112,6 +114,8 @@ The raw SDK build also creates a symlink at `~/.vst3/InfeKt-FM1.vst3` when
 
 `INFEKT_SLOT_COUNT` is gone: instances are created on demand. The engine has one
 code copy, so the binary no longer grows with an instance cap.
+
+Full Linux instructions — dependencies, build options, the test binaries and the validator: [BUILDING.md](BUILDING.md).
 
 ## Tests
 
