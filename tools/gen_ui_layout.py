@@ -65,7 +65,7 @@ SMALL_W = 50
 TYPES = ("knob", "knobv", "combo", "toggle")
 KINDS = ("rows", "grid", "matrix", "chain", "patch", "state", "defaults")
 SPECIAL_IDS = {"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "wglide", "maxVoices",
-               "resampler", "reverbFull", "oscClean", "filterSmooth", "bypass"}
+               "resampler", "reverbFull", "oscClean", "filterSmooth", "hostBpm", "bypass"}
 
 # The matrix: slot, source byte, destination byte, amount byte (2B and 3B/3C
 # share their slot's source).

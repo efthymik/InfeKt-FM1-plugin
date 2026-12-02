@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* State version 1 carries the patch extension and five engine globals.  The
+/* State version 1 carries the patch extension and six engine globals.  The
  * layout is pre-stable: MAX VOICES and then RESAMPLING each widened it by one
  * byte, so a legacy three-global state decodes with MAX VOICES 32 and a
  * four-global one with resampling off, while anything shorter is rejected. */
@@ -56,7 +56,7 @@ int main()
     uint8_t routes[12] = {};
     routes[11] = 2;
     const uint8_t wGlide = 9;
-    const uint8_t globals[5] = {1, 0, 1, 32, 2};
+    const uint8_t globals[6] = {1, 0, 1, 32, 2, 1};
     const uint8_t bypass = 0;
     const int8_t sourceBank = 0;
     const int8_t sourceSlot = 0;
@@ -98,6 +98,10 @@ int main()
         std::fprintf(stderr, "RESAMPLING global did not decode\n");
         return 1;
     }
+    if (processor.getParamNormalized(405) < 0.5) {
+        std::fprintf(stderr, "HOST BPM global did not decode\n");
+        return 1;
+    }
 
     ResizableMemoryIBStream output;
     if (processor.getState(&output) != kResultOk) {
@@ -105,7 +109,7 @@ int main()
         return 1;
     }
 
-    const uint8_t globalsOut[5] = {1, 0, 1, 7, 2};
+    const uint8_t globalsOut[6] = {1, 0, 1, 7, 2, 1};
 
     const auto bytes = output.take();
     const std::size_t patchOffset = 8;
@@ -113,7 +117,7 @@ int main()
     const std::size_t routesOffset = shimOffset + 8;
     const std::size_t wGlideOffset = routesOffset + 12;
     const std::size_t globalsOffset = wGlideOffset + 1;
-    const std::size_t bypassOffset = globalsOffset + 5;
+    const std::size_t bypassOffset = globalsOffset + 6;
     const std::size_t sourceBankOffset = bypassOffset + 1;
     const std::size_t sourceSlotOffset = sourceBankOffset + 1;
 
@@ -171,10 +175,10 @@ int main()
     {
         infekt::PatchState sourceState;
         sourceState.patch.bytes[40] = 77;
-        sourceState.globals = {1, 0, 1, 9, 3};
+        sourceState.globals = {1, 0, 1, 9, 3, 0};
         auto legacyBytes = infekt::PatchStateCodec::encode(sourceState);
         legacyBytes.erase(legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 3),
-                          legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 5));
+                          legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
         ResizableMemoryIBStream legacyInput;
         writeBytes(legacyInput, legacyBytes.data(), static_cast<int32>(legacyBytes.size()));
         legacyInput.rewind();
@@ -195,24 +199,27 @@ int main()
      * gets 32 as well; anything shorter fails. */
     {
         infekt::PatchState sourceState;
-        sourceState.globals = {1, 0, 1, 9, 3};
+        sourceState.globals = {1, 0, 1, 9, 3, 0};
         auto fourBytes = infekt::PatchStateCodec::encode(sourceState);
-        fourBytes.erase(fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 4));
+        fourBytes.erase(fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 4),
+                        fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
         infekt::PatchState fourDecoded;
         if (!infekt::PatchStateCodec::decode(fourBytes.data(), fourBytes.size(), fourDecoded)
-            || fourDecoded.globals[3] != 9 || fourDecoded.globals[4] != 0) {
+            || fourDecoded.globals[3] != 9 || fourDecoded.globals[4] != 0
+            || fourDecoded.globals[5] != 0) {
             std::fprintf(stderr, "legacy four-global state did not decode\n");
             return 1;
         }
 
         auto legacyBytes = infekt::PatchStateCodec::encode(sourceState);
         legacyBytes.erase(legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 3),
-                          legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 5));
+                          legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
         infekt::PatchState legacyDecoded;
         if (!infekt::PatchStateCodec::decode(legacyBytes.data(), legacyBytes.size(),
                                              legacyDecoded)
             || legacyDecoded.globals[0] != 1 || legacyDecoded.globals[2] != 1
-            || legacyDecoded.globals[3] != 32 || legacyDecoded.globals[4] != 0) {
+            || legacyDecoded.globals[3] != 32 || legacyDecoded.globals[4] != 0
+            || legacyDecoded.globals[5] != 0) {
             std::fprintf(stderr, "legacy three-global state did not decode\n");
             return 1;
         }

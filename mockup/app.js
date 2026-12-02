@@ -13,7 +13,7 @@ const state = {};
 for (let b = 0; b < 256; b++) state[pid(b)] = D.init[b];
 [0, 0, 100, 64, 0, 0, 0, 57].forEach((v, i) => (state["s" + i] = v));
 for (let i = 0; i < 12; i++) state["r" + i] = 0;
-Object.assign(state, { wglide: 5, maxVoices: 32, resampler: 3, reverbFull: 0, oscClean: 0, filterSmooth: 0, bypass: 0 });
+Object.assign(state, { wglide: 5, maxVoices: 32, resampler: 3, reverbFull: 0, oscClean: 0, filterSmooth: 0, hostBpm: 0, bypass: 0 });
 const defaults = { ...state };
 let loaded = { ...state };
 let source = { bank: 2, slot: 0 };
@@ -86,7 +86,7 @@ function fmt(id, v) {
   if (id === "s6") return D.enums.SHTAIL[v] ?? "RAW " + v;
   if (id === "s0" || id === "s4" || id === "s5") return v === 0 ? "OFF" : String(v);
   if (id === "resampler") return RESAMPLING[v];
-  if (["reverbFull", "oscClean", "filterSmooth", "bypass"].includes(id)) return v ? "ON" : "OFF";
+  if (["reverbFull", "oscClean", "filterSmooth", "hostBpm", "bypass"].includes(id)) return v ? "ON" : "OFF";
   return String(v);
 }
 /* the combo's entries: [value, text]; a route byte adds the shimmer targets */

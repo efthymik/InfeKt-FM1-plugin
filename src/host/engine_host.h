@@ -72,6 +72,10 @@ public:
     void setMaxVoices(int voices);
     int maxVoices() const { return maxVoices_.load(std::memory_order_relaxed); }
 
+    /* Host BPM following: the engine's existing external-clock tempo path,
+     * without the MIDI clock transport.  Any thread; process() applies it. */
+    void setHostTempo(double bpm, bool active);
+
     void midi(uint8_t status, uint8_t d1, uint8_t d2);
 
     /* Counts the controller messages process() wrote into the patch bytes (a
@@ -95,6 +99,7 @@ private:
     void applyPendingPatch();
     void applyPendingParams();
     void applyPendingSwitches();
+    void applyHostTempo();
     void clearOutput(float* outL, float* outR, int frames) const;
 
     std::unique_ptr<sy_synth> synth_;
@@ -119,6 +124,9 @@ private:
     bool lastOscClean_ = false;
     bool lastFilterSmooth_ = false;
     int lastMaxVoices_ = 32;
+    std::atomic<double> hostTempo_{0.0};
+    std::atomic<bool> hostTempoActive_{false};
+    bool lastHostTempoActive_ = false;
 
     /* rates and resampling */
     double hostRate_ = kHardwareRate;

@@ -220,6 +220,7 @@ inline constexpr Control kControls[] = {
     {"oscClean", "OSC CLEAN", "OSC CLEAN", "", Ctl::toggle, 72, 1, Ctx::none},
     {"filterSmooth", "FLT SMOOTH", "FILTER SMOOTH", "", Ctl::toggle, 78, 1, Ctx::none},
     {"bypass", "BYPASS", "BYPASS", "", Ctl::toggle, 62, 1, Ctx::none},
+    {"hostBpm", "HOST BPM", "HOST BPM SYNC", "", Ctl::toggle, 70, 1, Ctx::none},
     {"p001", "P001", "PATCH BYTE 1", "", Ctl::knob, 50, 1, Ctx::none},
     {"p002", "P002", "PATCH BYTE 2", "", Ctl::knob, 50, 1, Ctx::none},
     {"p003", "P003", "PATCH BYTE 3", "", Ctl::knob, 50, 1, Ctx::none},
@@ -308,6 +309,7 @@ inline constexpr Row kRows[] = {
     {157, 7},
     {164, 8},
     {172, 5},
+    {177, 1},
 };
 
 inline constexpr Section kSections[] = {
@@ -335,11 +337,11 @@ inline constexpr Section kSections[] = {
     {"PHASER", "fx", 0xff45b0e5u, "", Kind::rows, false, false, 0, 21, 1, 157, 0},
     {"EQUALIZER", "fx", 0xff45b0e5u, "", Kind::rows, false, false, 0, 22, 1, 164, 0},
     {"ARPEGGIATOR", "arp", 0xffee8a4au, "", Kind::rows, false, false, 0, 23, 1, 172, 0},
-    {"ENGINE", "sys", 0xffa3afc0u, "SAVED WITH THE PROJECT", Kind::rows, false, false, 0, 24, 1, 177, 0},
-    {"PATCH", "sys", 0xffa3afc0u, "", Kind::patch, false, false, 0, 25, 0, 177, 0},
-    {"PROJECT / GLOBAL", "sys", 0xffa3afc0u, "WHAT IS SAVED WHERE", Kind::state, false, false, 0, 25, 0, 177, 0},
-    {"DEFAULTS", "sys", 0xffa3afc0u, "GLOBAL / EXPLICIT", Kind::defaults, false, false, 0, 25, 0, 177, 0},
-    {"RAW PATCH BYTES", "sys", 0xffa3afc0u, "PRESERVATION / DEBUG - MOST VALUES DOING NOTHING", Kind::grid, false, true, 15, 25, 0, 177, 60},
+    {"ENGINE", "sys", 0xffa3afc0u, "SAVED WITH THE PROJECT", Kind::rows, false, false, 0, 24, 2, 178, 0},
+    {"PATCH", "sys", 0xffa3afc0u, "", Kind::patch, false, false, 0, 26, 0, 178, 0},
+    {"PROJECT / GLOBAL", "sys", 0xffa3afc0u, "WHAT IS SAVED WHERE", Kind::state, false, false, 0, 26, 0, 178, 0},
+    {"DEFAULTS", "sys", 0xffa3afc0u, "GLOBAL / EXPLICIT", Kind::defaults, false, false, 0, 26, 0, 178, 0},
+    {"RAW PATCH BYTES", "sys", 0xffa3afc0u, "PRESERVATION / DEBUG - MOST VALUES DOING NOTHING", Kind::grid, false, true, 15, 26, 0, 178, 60},
 };
 
 inline constexpr Node kNodes[] = {

@@ -104,6 +104,7 @@ private:
     int8_t sourceSlot_ = -1;
     std::atomic<bool> loadingPatch_{false};
     std::atomic<bool> mirroring_{false};
+    std::atomic<bool> hostBpmSync_{false};
     std::atomic<int> editorScaleCode_{0};
 
     static constexpr std::size_t kMaxMidiEvents = 2048;
