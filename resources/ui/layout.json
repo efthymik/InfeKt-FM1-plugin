@@ -269,6 +269,8 @@
             {"id": "oscClean", "l": "OSC CLEAN", "t": "toggle", "w": 72, "n": "OSC CLEAN"},
             {"id": "filterSmooth", "l": "FLT SMOOTH", "t": "toggle", "w": 78, "n": "FILTER SMOOTH"},
             {"id": "bypass", "l": "BYPASS", "t": "toggle", "n": "BYPASS"}
+          ], [
+            {"id": "hostBpm", "l": "HOST BPM", "t": "toggle", "w": 70, "n": "HOST BPM SYNC"}
           ]]}}
         ]},
         {"w": 1.15, "dir": "h", "items": [

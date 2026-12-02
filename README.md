@@ -29,7 +29,7 @@ This is the first working cut:
 
 Not yet:
 
-- host tempo sync
+- host transport/bar-phase sync (host BPM tempo following is implemented)
 - Windows/macOS packaging
 
 ## Engine reuse
@@ -139,7 +139,7 @@ cmake --build build --target infekt_render_test infekt_state_test infekt_state_e
 
 `infekt_render_test` creates two plugin instances at the same time and checks that both produce signal and differ.
 `infekt_state_test` saves and restores plugin state and compares the rendered output.
-`infekt_state_extension_test` checks that the version-1 state carries the shimmer routes, W GLIDE, the MAX VOICES and RESAMPLING globals and source hint, that MAX VOICES 128 encodes, that legacy three- and four-global states decode (MAX VOICES 32, resampling off) through the codec and the raw plugin, and that a shorter state fails.
+`infekt_state_extension_test` checks that the version-1 state carries the shimmer routes, W GLIDE, the MAX VOICES, RESAMPLING and HOST BPM globals and source hint, that MAX VOICES 128 encodes, that legacy three- and four-global states decode (MAX VOICES 32, resampling off) through the codec and the raw plugin, and that a shorter state fails.
 `infekt_ab_plugin_test` compares the VST3 process path against `EngineHost` sample for sample.
 `infekt_midi_test` checks the MIDI mapping, semantic formatting/parsing and pitch-bend / CC rendering.
 `infekt_patch_test` parses both factory banks, checks A001's shimmer extension, and round-trips every factory patch through the `.syx` writer/parser.
@@ -192,6 +192,7 @@ The plugin and `EngineHost` render the same PCM for the INIT patch, including th
 - `402`: Filter Smooth
 - `403`: Max Voices, 1..128 (default 32); 1 forces true mono
 - `404`: Resampling: Off, Low, Medium, High (default High); not automatable
+- `405`: Host BPM Sync (default off); not automatable
 - `1000`: Bypass
 - `2000 + N`: MIDI mapping targets for CC 0..119, CC 120, CC 123, aftertouch and pitch bend
 
@@ -214,8 +215,9 @@ pages:   OSC / FILTER    oscillators 1-3, unison/phase, mixer, voice, filters, b
          EFFECTS         input, distortion, chorus, delay/reverb, shimmer, signal flow,
                          output, phaser, EQ
          ARP / SETTINGS  arpeggiator, engine (RESAMPLING, REVERB FULL, OSC CLEAN,
-                         FILTER SMOOTH, BYPASS), patch name/info, PROJECT / GLOBAL,
-                         DEFAULTS (SAVE DEFAULTS, SHOW RAW PATCH BYTES, current defaults)
+                         FILTER SMOOTH, BYPASS, HOST BPM), patch name/info,
+                         PROJECT / GLOBAL, DEFAULTS (SAVE DEFAULTS, SHOW RAW PATCH
+                         BYTES, current defaults)
          RAW BYTES       the 60 unnamed patch bytes, 15 columns, gated and off by default
 ```
 
@@ -274,6 +276,12 @@ project. It is remembered for the session by the processor and saved as a
 default only by `SAVE DEFAULTS`; `SAVE DEFAULTS` also stores the current
 resampling mode as the default for new instances. A project always carries its
 own resampling setting.
+
+`HOST BPM` in the ENGINE section follows the DAW tempo when the host supplies
+one; with it off, or with no host BPM available, the patch's `TEMPO` sets the
+internal clock. It affects the arpeggiator, LFO 1–3 and clocked FX. This is
+tempo following only — arp steps and LFO phase are not locked to the DAW bar.
+The switch is saved with the project.
 
 - Linux settings: `~/.config/InfeKt-FM1/settings.json`
 - Linux user patches: `~/.local/share/InfeKt-FM1/Patches`

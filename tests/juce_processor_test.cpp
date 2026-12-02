@@ -636,6 +636,8 @@ int main()
 
     if (auto* reverb = processor.parameters().getParameter("reverbFull"))
         reverb->setValueNotifyingHost(1.0f);
+    if (auto* hostBpm = processor.parameters().getParameter("hostBpm"))
+        hostBpm->setValueNotifyingHost(1.0f);
 
     juce::MemoryBlock state;
     processor.getStateInformation(state);
@@ -646,6 +648,8 @@ int main()
     check(restoredPatch == a001, "JUCE state did not restore A001");
     check(restored.parameters().getRawParameterValue("reverbFull")->load() >= 0.5f,
           "JUCE state did not restore Reverb Full");
+    check(restored.parameters().getRawParameterValue("hostBpm")->load() >= 0.5f,
+          "JUCE state did not restore Host BPM Sync");
 
     infekt::InfektJuceProcessor second;
     second.prepareToPlay(44100.0, 128);

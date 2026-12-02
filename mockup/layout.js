@@ -2425,6 +2425,18 @@ window.UI = {
             "span": 1,
             "ctx": ""
            }
+          ],
+          [
+           {
+            "id": "hostBpm",
+            "l": "HOST BPM",
+            "t": "toggle",
+            "n": "HOST BPM SYNC",
+            "alt": "",
+            "w": 70,
+            "span": 1,
+            "ctx": ""
+           }
           ]
          ],
          "items": []

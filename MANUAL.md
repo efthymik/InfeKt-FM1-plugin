@@ -55,6 +55,8 @@ There is **no intermediate rate and no per-effect rate setting**: the whole engi
 
 At 44.1 kHz no mode converts anything; the output is bit-identical to the host-rate engine. The 128-frame floor is the block pipeline, not the converter: the input bus and MIDI are quantised to the engine's 128-frame block, and the host is told about it so plugin delay compensation lines everything up.
 
+**HOST BPM** (ENGINE section, ARP / SETTINGS) follows the DAW tempo when the host supplies one; with it off, or with no host BPM available, the patch's `TEMPO` drives the internal clock. It applies to the arpeggiator, LFO 1–3 and clocked FX. It is tempo following only: arp steps and LFO phase are not locked to the DAW bar. The switch is saved with the project.
+
 **Max voices** is a host parameter (OSC / FILTER page → VOICE), 1 to 128, default 32. **Max voices = 1 is true mono** — the same thing as MONO 1 in KEY MODE.
 
 ---
@@ -902,7 +904,7 @@ Two of the 60 overlap something real: `P007` is the MIDI part volume (CC 7), whi
 
 ### 11.3 State
 
-The plugin's saved state is the whole patch, the shimmer extension, five engine globals (reverb full, osc clean, filter smooth, max voices, resampling) and bypass. A state saved before resampling existed loads with resampling off, so old projects play as they did.
+The plugin's saved state is the whole patch, the shimmer extension, six engine globals (reverb full, osc clean, filter smooth, max voices, resampling, host BPM sync) and bypass. A state saved before resampling existed loads with resampling off, so old projects play as they did.
 
 ### 11.4 Changing the appearance
 
@@ -1040,6 +1042,7 @@ Ranges are as displayed. "Bipolar" means the display runs from −64 to +63 arou
 | Parameter | Range | Default | Notes |
 |---|---|---|---|
 | RESAMPLING | Off / Low / Medium / High | High | engine rate conversion (section 1) |
+| HOST BPM | on/off | off | follow the DAW tempo; otherwise patch TEMPO |
 | REV FULL | on/off | off | full-rate reverb |
 | OSC CLEAN | on/off | off | cleaner oscillator steps |
 | FLT SMOOTH | on/off | off | glide on cutoff/resonance knob moves |

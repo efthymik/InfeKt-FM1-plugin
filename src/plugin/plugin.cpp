@@ -32,6 +32,7 @@ constexpr ParamID kOscCleanId = 401;
 constexpr ParamID kFilterSmoothId = 402;
 constexpr ParamID kMaxVoicesId = 403;
 constexpr ParamID kResamplingId = 404;
+constexpr ParamID kHostBpmId = 405;
 constexpr ParamID kMidiParamBase = 2000;
 
 constexpr const char* kResamplingNames[4] = {"Off", "Low", "Medium", "High"};
@@ -263,6 +264,7 @@ tresult PLUGIN_API InfektProcessor::initialize(FUnknown* context)
      * and changes the latency) */
     addRawParameter("Resampling", kResamplingId, 3, static_cast<double>(infekt::kResamplerHigh) / 3.0,
                     ParameterInfo::kIsList, engineUnit);
+    addRawParameter("Host BPM Sync", kHostBpmId, 1, 0.0, 0, engineUnit);
     addRawParameter("Bypass", kBypassId, 1, 0.0,
                     ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass, engineUnit);
 
@@ -526,7 +528,8 @@ tresult PLUGIN_API InfektProcessor::getParamStringByValue(ParamID tag, ParamValu
         formatMidiValue(midiNumberForId(tag), valueNormalized, string);
         return kResultOk;
     }
-    if (tag == kReverbFullId || tag == kOscCleanId || tag == kFilterSmoothId || tag == kBypassId) {
+    if (tag == kReverbFullId || tag == kOscCleanId || tag == kFilterSmoothId
+        || tag == kHostBpmId || tag == kBypassId) {
         setAscii(string, valueNormalized > 0.5 ? "On" : "Off");
         return kResultOk;
     }
@@ -553,7 +556,8 @@ tresult PLUGIN_API InfektProcessor::getParamValueByString(ParamID tag, TChar* st
     UString(string, -1).toAscii(text, sizeof text);
     std::string s = lowerAscii(text);
 
-    if (tag == kReverbFullId || tag == kOscCleanId || tag == kFilterSmoothId || tag == kBypassId) {
+    if (tag == kReverbFullId || tag == kOscCleanId || tag == kFilterSmoothId
+        || tag == kHostBpmId || tag == kBypassId) {
         if (s == "on" || s == "1") {
             valueNormalized = 1.0;
             return kResultOk;
@@ -689,6 +693,7 @@ tresult PLUGIN_API InfektProcessor::setState(IBStream* state)
     setParamNormalized(kMaxVoicesId, normFromMaxVoices(patchState.globals[3]));
     setParamNormalized(kResamplingId,
                        static_cast<ParamValue>(clampInt(patchState.globals[4], 0, 3)) / 3.0);
+    setParamNormalized(kHostBpmId, patchState.globals[5] ? 1.0 : 0.0);
     setParamNormalized(kBypassId, patchState.bypass ? 1.0 : 0.0);
     return kResultOk;
 }
@@ -705,7 +710,8 @@ tresult PLUGIN_API InfektProcessor::getState(IBStream* state)
         static_cast<uint8_t>(getParamNormalized(kOscCleanId) > 0.5 ? 1 : 0),
         static_cast<uint8_t>(getParamNormalized(kFilterSmoothId) > 0.5 ? 1 : 0),
         static_cast<uint8_t>(maxVoicesFromNorm(getParamNormalized(kMaxVoicesId))),
-        static_cast<uint8_t>(normToMax(getParamNormalized(kResamplingId), 3))
+        static_cast<uint8_t>(normToMax(getParamNormalized(kResamplingId), 3)),
+        static_cast<uint8_t>(getParamNormalized(kHostBpmId) > 0.5 ? 1 : 0)
     };
     patchState.bypass = static_cast<uint8_t>(getParamNormalized(kBypassId) > 0.5 ? 1 : 0);
     patchState.sourceBank = sourceBank_;
@@ -810,6 +816,13 @@ tresult PLUGIN_API InfektProcessor::process(ProcessData& data)
         clearBuffers(data);
         return kResultOk;
     }
+
+    double hostBpm = 0.0;
+    if (data.processContext
+        && (data.processContext->state & ProcessContext::kTempoValid) != 0)
+        hostBpm = data.processContext->tempo;
+    host_.setHostTempo(hostBpm, getParamNormalized(kHostBpmId) > 0.5
+                                   && hostBpm > 0.0);
 
     infekt::MidiEvent events[512];
     int eventCount = 0;

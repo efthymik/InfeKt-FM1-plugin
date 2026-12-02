@@ -131,6 +131,7 @@ void EngineHost::initEngine()
     fifoCount_ = 0;
     inFill_ = 0;
     lastInput_ = false;
+    lastHostTempoActive_ = false;
     std::memset(inBlockL_, 0, sizeof inBlockL_);
     std::memset(inBlockR_, 0, sizeof inBlockR_);
     std::memset(inAccL_, 0, sizeof inAccL_);
@@ -285,6 +286,35 @@ void EngineHost::setMaxVoices(int voices)
     maxVoices_.store(voices, std::memory_order_relaxed);
 }
 
+void EngineHost::setHostTempo(double bpm, bool active)
+{
+    hostTempo_.store(bpm, std::memory_order_relaxed);
+    hostTempoActive_.store(active, std::memory_order_relaxed);
+}
+
+void EngineHost::applyHostTempo()
+{
+    if (!synth_)
+        return;
+
+    const bool active = hostTempoActive_.load(std::memory_order_relaxed);
+    const double bpm = hostTempo_.load(std::memory_order_relaxed);
+    if (!active || bpm <= 0.0) {
+        if (lastHostTempoActive_) {
+            synth_->xclk_on = 0;
+            lastHostTempoActive_ = false;
+        }
+        return;
+    }
+
+    const double rate = engineRate_.load(std::memory_order_relaxed);
+    const float framesPerTick = static_cast<float>(rate * 60.0 / (24.0 * bpm));
+    synth_->xclk_on = 1;
+    synth_->xclk_per = framesPerTick;
+    synth_->xclk_arp = framesPerTick;
+    lastHostTempoActive_ = true;
+}
+
 void EngineHost::midi(uint8_t status, uint8_t d1, uint8_t d2)
 {
     if (synth_)
@@ -402,6 +432,7 @@ void EngineHost::process(const float* inL, const float* inR,
     applyPendingPatch();
     applyPendingParams();
     applyPendingSwitches();
+    applyHostTempo();
 
     if (convert_)
         processConverted(inL, inR, outL, outR, frames, events, eventCount, input);

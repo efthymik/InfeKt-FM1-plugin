@@ -140,6 +140,9 @@ InfektJuceProcessor::createLayout()
         juce::jlimit(0, 3, resamplerDefault),
         AudioParameterChoiceAttributes().withAutomatable(false)));
     layout.add(std::make_unique<AudioParameterBool>(
+        ParameterID{"hostBpm", 1}, "Host BPM Sync", false,
+        AudioParameterBoolAttributes().withAutomatable(false)));
+    layout.add(std::make_unique<AudioParameterBool>(
         ParameterID{"bypass", 1}, "Bypass", false));
 
     return layout;
@@ -172,6 +175,7 @@ InfektJuceProcessor::InfektJuceProcessor()
     apvts_.addParameterListener("filterSmooth", this);
     apvts_.addParameterListener("maxVoices", this);
     apvts_.addParameterListener("resampler", this);
+    apvts_.addParameterListener("hostBpm", this);
     apvts_.addParameterListener("bypass", this);
 
     midiEvents_.reserve(kMaxMidiEvents);
@@ -231,6 +235,16 @@ void InfektJuceProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     std::vector<MidiEvent>& events = midiEvents_;
     appendMidiEvents(midiMessages, events);
+
+    double hostBpm = 0.0;
+    if (auto* playHead = getPlayHead()) {
+        if (const auto position = playHead->getPosition()) {
+            if (const auto bpm = position->getBpm())
+                hostBpm = *bpm;
+        }
+    }
+    host_.setHostTempo(hostBpm, hostBpmSync_.load(std::memory_order_relaxed)
+                                       && hostBpm > 0.0);
 
     host_.process(inL, inR,
                   buffer.getWritePointer(0), buffer.getWritePointer(1),
@@ -312,6 +326,8 @@ void InfektJuceProcessor::parameterChanged(const juce::String& parameterID,
          * next block) */
         host_.setResampling(resamplingValue());
         setLatencySamples(EngineHost::latencyFor(host_.hostRate(), resamplingValue()));
+    } else if (parameterID == "hostBpm") {
+        hostBpmSync_.store(newValue > 0.5f, std::memory_order_relaxed);
     } else if (parameterID == "bypass") {
         bypass_.store(newValue > 0.5f, std::memory_order_relaxed);
     }
@@ -461,7 +477,8 @@ void InfektJuceProcessor::getStateInformation(juce::MemoryBlock& destData)
         static_cast<uint8_t>(getBoolParameter("oscClean") ? 1 : 0),
         static_cast<uint8_t>(getBoolParameter("filterSmooth") ? 1 : 0),
         static_cast<uint8_t>(maxVoicesValue()),
-        static_cast<uint8_t>(resamplingValue())
+        static_cast<uint8_t>(resamplingValue()),
+        static_cast<uint8_t>(getBoolParameter("hostBpm") ? 1 : 0)
     };
     state.bypass = static_cast<uint8_t>(getBoolParameter("bypass") ? 1 : 0);
     state.sourceBank = sourceBank_;
@@ -491,6 +508,7 @@ void InfektJuceProcessor::setStateInformation(const void* data, int sizeInBytes)
     setIntParameter("resampler", rs);
     host_.setResampling(rs);
     setLatencySamples(EngineHost::latencyFor(host_.hostRate(), rs));
+    setBoolParameter("hostBpm", state.globals[5] != 0);
     setBoolParameter("bypass", state.bypass != 0);
 }
 
