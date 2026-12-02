@@ -428,15 +428,18 @@ public:
                  {14, 10, 160, 26}, false);
         g.setColour(palette().hint);
         g.setFont(LF::font(m::fLogoSub, LF::medium, 0.2f));
-        g.drawText("FM SYNTHESIZER", 15, 36, 160, 12, juce::Justification::centredLeft, false);
+        g.drawText("FM SYNTHESIZER", 15, 34, 160, 11, juce::Justification::centredLeft, false);
+        g.setColour(palette().footerText);
+        g.setFont(LF::font(8.0f, LF::bold, 0.08f));
+        g.drawText("VERSION " + juce::String(kVersion), 15, 46, 160, 10,
+                   juce::Justification::centredLeft, false);
+        g.setColour(palette().hint);
         g.setFont(LF::font(m::fHint, LF::bold, 0.1f));
         g.drawText("UI", 1004, 20, 24, 26, juce::Justification::centredRight, false);
 
         /* the status line above the buttons */
         const auto plain = LF::font(9.0f, LF::medium, 0.04f);
         const auto strong = LF::font(9.5f, LF::bold, 0.04f);
-        drawRuns(g, {{"INFEKT-FM1 " + juce::String(kVersion), plain, palette().footerText}},
-                 {584, 3, 112, 12}, false);
         const auto rate = [](double hz) { return juce::String(hz / 1000.0, 1) + " kHz"; };
         drawRuns(g, {{"ENGINE ", plain, palette().footerText},
                      {rate(status_.engine), strong, palette().footerValue},
@@ -446,7 +449,7 @@ public:
                      {juce::String(status_.latency), strong, palette().footerValue},
                      {"  /  VOICES ", plain, palette().footerText},
                      {juce::String(status_.voices), strong, palette().footerValue}},
-                 {696, 3, 412, 12}, true);
+                 {584, 3, 524, 12}, false);
 
         /* the page tabs' strip */
         g.setColour(palette().headerLine);
@@ -605,6 +608,48 @@ private:
     void step(int direction)
     {
         const int8_t bank = processor_.getSourceBank();
+
+        /* A user patch belongs to the folder it was loaded from: the top
+         * buttons walk that folder's .syx files, not the factory banks. */
+        if (bank == InfektJuceProcessor::kSourceUser && currentUserFile_.existsAsFile()) {
+            std::vector<juce::File> files;
+            for (const auto& file : currentUserFile_.getParentDirectory().findChildFiles(
+                     juce::File::findFiles, false, "*.syx"))
+                files.push_back(file);
+            std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) {
+                return a.getFileName().compareIgnoreCase(b.getFileName()) < 0;
+            });
+
+            int index = -1;
+            for (int i = 0; i < static_cast<int>(files.size()); ++i)
+                if (files[static_cast<std::size_t>(i)] == currentUserFile_)
+                    index = i;
+
+            if (index >= 0) {
+                const int count = static_cast<int>(files.size());
+                for (int attempt = 1; attempt <= count; ++attempt) {
+                    const int next = ((index + direction * attempt) % count + count) % count;
+                    const auto& file = files[static_cast<std::size_t>(next)];
+                    juce::MemoryBlock data;
+                    if (!file.loadFileAsData(data))
+                        continue;
+                    const auto parsed = PatchFile::parse(
+                        static_cast<const uint8_t*>(data.getData()),
+                        static_cast<std::size_t>(data.getSize()),
+                        file.getFileName().toStdString());
+                    if (parsed.patches.empty())
+                        continue;
+                    processor_.loadPatch(parsed.patches.front().patch,
+                                         InfektJuceProcessor::kSourceUser, -1);
+                    currentUserFile_ = file;
+                    updateHeader();
+                    lcd_.setParam("PATCH LOADED", file.getFileName());
+                    return;
+                }
+            }
+            return;
+        }
+
         const int8_t slot = processor_.getSourceSlot();
         int index = (bank == 0 || bank == 1) && slot >= 0 ? bank * 128 + slot
                                                           : (direction > 0 ? -1 : 256);

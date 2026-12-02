@@ -150,6 +150,13 @@ target_compile_definitions(infekt-fm1 PRIVATE
 )
 target_link_libraries(infekt-fm1 PRIVATE sdk infekt_engine infekt_patch)
 
+# Keep the dynamic export table to the VST3 entry points; the engine and JUCE
+# symbols stay local to the module.
+if(UNIX AND NOT APPLE)
+    target_link_options(infekt-fm1 PRIVATE
+        "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/resources/vst3.map")
+endif()
+
 # The engine is C99; keep its floating point behaviour stable.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(infekt_engine PUBLIC -ffp-contract=off -fno-fast-math)
@@ -498,11 +505,22 @@ if(INFEKT_JUCE)
         juce::juce_recommended_config_flags
     )
 
+    if(UNIX AND NOT APPLE)
+        if(TARGET infekt-fm1-juce_VST3)
+            target_link_options(infekt-fm1-juce_VST3 PRIVATE
+                "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/resources/vst3.map")
+        endif()
+    endif()
+
     if(INFEKT_CLAP)
         clap_juce_extensions_plugin(TARGET infekt-fm1-juce
             CLAP_ID "com.j0kerpack.infektfm1"
             CLAP_FEATURES instrument synthesizer stereo
         )
+        if(UNIX AND NOT APPLE AND TARGET infekt-fm1-juce_CLAP)
+            target_link_options(infekt-fm1-juce_CLAP PRIVATE
+                "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/resources/clap.map")
+        endif()
     endif()
 
     juce_add_console_app(infekt-juce-processor-test

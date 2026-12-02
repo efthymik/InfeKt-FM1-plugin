@@ -37,7 +37,7 @@ html, body { margin: 0; height: 100%; background: #06080b; font-family: "Manrope
 .combo option { background: #1b2129; color: #eef2f7; }
 .led { background: var(--led); border: 1px solid var(--wellLine); border-radius: 3px; cursor: pointer; padding: 0; }
 .led:hover { border-color: var(--knobRimHot); }
-.btn { background: var(--button); border: 1px solid var(--buttonLine); border-radius: 3px; color: var(--buttonText);
+.btn { background: var(--button); border: 1px solid var(--buttonLine); border-color: color-mix(in srgb, var(--buttonLine) 50%, transparent); border-radius: 3px; color: var(--buttonText);
   font-family: Manrope; font-weight: 700; cursor: pointer; padding: 0; }
 .btn:hover { border-color: var(--buttonHot); color: #fff; }
 .tab { background: var(--tab); border: 1px solid var(--tabLine); border-bottom: 0; border-radius: 4px 4px 0 0; color: var(--tabText);

@@ -149,7 +149,7 @@ function arcD(cx, cy, r, a0, a1) {
 function knob(parent, x, y, size) {
   const s = svgEl("svg", { class: "k", width: size, height: size }, parent);
   Object.assign(s.style, { left: x + "px", top: y + "px" });
-  const c = size / 2, r = size * 0.425, sw = size * 0.0875;
+  const c = size / 2, r = size * 0.425, sw = size * 0.07;
   svgEl("path", { d: arcD(c, c, r, A0, A1), stroke: T.track, "stroke-width": sw, fill: "none", "stroke-linecap": "round" }, s);
   const val = svgEl("path", { stroke: T.accent, "stroke-width": sw, fill: "none", "stroke-linecap": "round" }, s);
   const body = svgEl("circle", { cx: c, cy: c, r: size * 0.3, fill: T.knob, stroke: T.knobRim, "stroke-width": 1 }, s);
@@ -520,7 +520,9 @@ function header() {
   Object.assign(bg.style, { background: T.header, borderBottom: `1px solid ${T.headerLine}` });
   const logo = text("", 14, 10, 160, 26, { size: M.fLogo, color: T.title, track: 0.03 });
   logo.innerHTML = `INFEKT<span style="position:static;color:${T.accent}">-FM1</span>`;
-  text("FM SYNTHESIZER", 15, 36, 160, 12, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
+  text("FM SYNTHESIZER", 15, 34, 160, 11, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
+  text("VERSION 0.1.0", 15, 46, 160, 10,
+       { size: 8, weight: 700, color: T.footerText, track: 0.08 });
 
   const prev = box("btn", 172, 7, 24, 44, canvas, "button");
   const lcd = box("", 196, 7, 352, 44);
@@ -575,14 +577,12 @@ function latency(host, mode) {
 }
 function statusBand() {
   const x = 584, y = 3, w = 524, h = 12;
-  text("INFEKT-FM1 0.1.0", x, y, 112, h,
-       { size: 9, weight: 500, color: T.footerText, track: 0.04 });
-  const status = text("", x + 112, y, w - 112, h,
-                      { size: 9.5, weight: 500, color: T.footerText, align: "r", track: 0.04 });
+  const status = text("", x, y, w, h,
+                      { size: 9.5, weight: 500, color: T.footerText, track: 0.04 });
   const upd = () => {
     const host = 48000, engine = state.resampler ? 44100 : host;
     const v = s => `<span style="position:static;color:${T.footerValue};font-weight:700">${s}</span>`;
-    status.innerHTML = `ENGINE ${v((engine / 1000).toFixed(1) + " kHz")}  /  HOST ${v(host / 1000 + " kHz")}  /  LATENCY ${v(latency(host, state.resampler))}  /  VOICES ${v(state.maxVoices)}`;
+    status.innerHTML = `ENGINE&nbsp;${v((engine / 1000).toFixed(1) + " kHz")}&nbsp;/&nbsp;HOST&nbsp;${v(host / 1000 + " kHz")}&nbsp;/&nbsp;LATENCY&nbsp;${v(latency(host, state.resampler))}&nbsp;/&nbsp;VOICES&nbsp;${v(state.maxVoices)}`;
   };
   globals.push(upd); upd();
 }
@@ -595,8 +595,8 @@ function tabs() {
     const t = box("tab", 12 + i * (M.tabW + M.tabGap), M.headerH + 4, M.tabW, M.navH - 4, canvas, "button");
     t.textContent = p.name;
     Object.assign(t.style, { fontSize: M.fTab + "px", letterSpacing: 0.08 * M.fTab + "px" });
-    const bar = box("", 10, -1, M.tabW - 20, 3, t);
-    Object.assign(bar.style, { background: T.accent, borderRadius: "0 0 2px 2px", display: "none" });
+    const bar = box("", 10, 0, M.tabW - 20, 2, t);
+    Object.assign(bar.style, { background: T.accent, borderRadius: "0 0 1px 1px", display: "none" });
     t.onclick = () => show(i);
     pages[i] = { tab: t, bar, els: [] };
   });

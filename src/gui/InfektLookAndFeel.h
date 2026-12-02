@@ -124,7 +124,7 @@ public:
         const float size = static_cast<float>(juce::jmin(width, height));
         const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f,
                                    static_cast<float>(y) + static_cast<float>(height) * 0.5f);
-        const float r = size * 0.425f, stroke = size * 0.0875f;
+        const float r = size * 0.425f, stroke = size * 0.07f;
         const juce::PathStrokeType arcStroke(stroke, juce::PathStrokeType::curved,
                                              juce::PathStrokeType::rounded);
 
@@ -212,7 +212,7 @@ public:
             g.strokePath(shape, juce::PathStrokeType(1.0f));
             if (on) {
                 g.setColour(colour(palette().accent));
-                g.fillRoundedRectangle(r.getX() + 10.0f, r.getY(), r.getWidth() - 20.0f, 3.0f, 1.5f);
+                g.fillRoundedRectangle(r.getX() + 10.0f, r.getY(), r.getWidth() - 20.0f, 2.0f, 1.0f);
             }
             return;
         }
@@ -222,7 +222,8 @@ public:
         g.fillRoundedRectangle(r, 3.0f);
         const bool primary = static_cast<bool>(b.getProperties()["primary"]);
         g.setColour(colour(highlighted || down ? palette().buttonHot
-                           : primary || toggled ? palette().accent : palette().buttonLine));
+                           : primary || toggled ? palette().accent
+                                                : palette().buttonLine.withAlpha(0.5f)));
         g.drawRoundedRectangle(r, 3.0f, 1.0f);
     }
 

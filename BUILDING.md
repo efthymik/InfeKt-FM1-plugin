@@ -65,6 +65,12 @@ Useful options:
 | `-DINFEKT_JUCE_DIR=/path/to/JUCE` | use a local JUCE instead of fetching it |
 | `-DINFEKT_CLAP_EXT_DIR=/path/to/clap-juce-extensions` | use a local checkout |
 
+On Linux/ELF, the shared modules are linked with version scripts:
+`resources/vst3.map` exports only `GetPluginFactory`, `ModuleEntry` and
+`ModuleExit`; `resources/clap.map` exports only `clap_entry`. Engine, JUCE and
+parser symbols stay local. The raw VST3 target and the JUCE VST3/CLAP targets
+use the same maps.
+
 ## 4. Outputs
 
 ```text

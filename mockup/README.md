@@ -23,3 +23,6 @@ python mockup/gen_data.py      # only if params.json or the banks change
 ```
 
 The fonts in `fonts/` are Manrope (SIL Open Font License, `fonts/OFL-Manrope.txt`).
+
+`status-layout.png` is a rendered snapshot of the header/status layout and the
+softened header-button borders.

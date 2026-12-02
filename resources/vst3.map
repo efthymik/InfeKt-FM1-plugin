@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* VST3 host-facing entry points.  Keep every engine/JUCE symbol local. */
+{
+  global:
+    GetPluginFactory;
+    ModuleEntry;
+    ModuleExit;
+  local:
+    *;
+};
