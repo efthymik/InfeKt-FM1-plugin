@@ -158,6 +158,7 @@ void testSettingsAndAppearance()
 
     check(infekt::gui::paths::ensureSettingsFile(), "first open creates settings.json");
     check(file.existsAsFile(), "settings.json exists after the first open");
+    check(file.loadFileAsString().contains("\n"), "settings.json is written formatted");
     const auto created = readJson(file);
     check(jsonString(created, "chrome") == "frameless-cards", "created chrome key");
     check(jsonString(created, "colorway") == "cobalt", "created colorway key");
@@ -377,6 +378,76 @@ void testPatchBrowser()
     browser.hide();
 }
 
+void testUserPatchStepping()
+{
+    using namespace infekt::gui;
+    const auto root = paths::patchesDir();
+    root.deleteRecursively();
+    root.createDirectory();
+    const auto bank = root.getChildFile("Selected Bank");
+    check(bank.createDirectory(), "user stepping bank folder created");
+
+    infekt::InfektJuceProcessor processor;
+    const auto& patches = processor.factoryBank().bank(0).slots;
+    check(writePatchFile(bank.getChildFile("001 First.syx"), patches[0]),
+          "user stepping patch 1 written");
+    check(writePatchFile(bank.getChildFile("002 Second.syx"), patches[1]),
+          "user stepping patch 2 written");
+    check(writePatchFile(bank.getChildFile("003 Third.syx"), patches[2]),
+          "user stepping patch 3 written");
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    auto* infektEditor = dynamic_cast<InfektEditor*>(editor.get());
+    check(infektEditor != nullptr, "editor created for user stepping");
+    if (!infektEditor)
+        return;
+
+    infektEditor->showPatchBrowser();
+    auto* browser = dynamic_cast<PatchBrowser*>(
+        findComponentWithID(*editor, "patchBrowser"));
+    check(browser != nullptr, "browser found for user stepping");
+    if (!browser)
+        return;
+
+    if (auto* user = findButton(*browser, "USER"))
+        user->onClick();
+    else
+        check(false, "USER tab found for user stepping");
+    check(browser->visibleRowCount() == 1, "user stepping root has one bank");
+    browser->activateRow(0);
+    check(browser->insideUserFolder(), "user stepping bank entered");
+    check(browser->visibleRowCount() == 4, "user stepping bank has BACK and three patches");
+    browser->activateRow(2);   // 002 Second
+
+    infekt::Patch selected;
+    processor.getCurrentPatch(selected);
+    check(selected == patches[1], "selected the middle user patch");
+    check(processor.getSourceBank() == infekt::InfektJuceProcessor::kSourceUser,
+          "selected patch has the USER source");
+
+    infektEditor->hidePatchBrowser();
+    auto* next = findButton(*editor, ">");
+    auto* prev = findButton(*editor, "<");
+    check(next != nullptr && prev != nullptr, "preset arrows found");
+    if (!next || !prev)
+        return;
+
+    next->onClick();
+    infekt::Patch afterNext;
+    processor.getCurrentPatch(afterNext);
+    check(afterNext == patches[2], "next walks to the next user patch, not the factory bank");
+
+    prev->onClick();
+    infekt::Patch afterPrev;
+    processor.getCurrentPatch(afterPrev);
+    check(afterPrev == patches[1], "previous walks back within the user bank");
+
+    prev->onClick();
+    infekt::Patch afterWrap;
+    processor.getCurrentPatch(afterWrap);
+    check(afterWrap == patches[0], "previous wraps inside the user bank");
+}
+
 void testBankImport()
 {
     using namespace infekt::gui;
@@ -512,6 +583,7 @@ int main()
     testResamplingDefaultsAndState();
     testZoomAndDefaults();
     testPatchBrowser();
+    testUserPatchStepping();
     testBankImport();
     testRawGate();
     resetSettings();

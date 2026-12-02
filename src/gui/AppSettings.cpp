@@ -51,7 +51,7 @@ bool writeObject(juce::DynamicObject& object)
     if (!dir.createDirectory())
         return false;
 
-    const auto json = juce::JSON::toString(juce::var(&object), true);
+    const auto json = juce::JSON::toString(juce::var(&object), false);
 
     /* (TemporaryFile writes a fresh file next to the target and renames it
      * over the target: a leftover from a crash is never appended to) */
