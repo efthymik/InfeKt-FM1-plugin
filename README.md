@@ -26,10 +26,10 @@ This is the first working cut:
 - state save/load
 - Steinberg VST3 validator: 47/47 tests pass
 - two-instance (VST3), 64-instance (EngineHost) and state round-trip tests pass
+- host BPM tempo following is implemented
 
 Not yet:
 
-- host transport/bar-phase sync (host BPM tempo following is implemented)
 - Windows/macOS packaging
 
 ## Engine reuse
