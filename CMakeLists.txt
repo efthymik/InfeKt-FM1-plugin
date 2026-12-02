@@ -8,6 +8,27 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# Link the C++ runtime and unwinder statically into the plugin modules so the
+# binaries do not depend on the build host's libstdc++/libgcc_s versions.
+if(UNIX AND NOT APPLE)
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag("-static-libstdc++" INFEKT_STATIC_LIBSTDCXX)
+    check_cxx_compiler_flag("-static-libgcc" INFEKT_STATIC_LIBGCC)
+    set(INFEKT_STATIC_RUNTIME_FLAGS "")
+    if(INFEKT_STATIC_LIBSTDCXX)
+        list(APPEND INFEKT_STATIC_RUNTIME_FLAGS -static-libstdc++)
+    endif()
+    if(INFEKT_STATIC_LIBGCC)
+        list(APPEND INFEKT_STATIC_RUNTIME_FLAGS -static-libgcc)
+    endif()
+endif()
+
+function(infekt_static_runtime target)
+    if(TARGET ${target} AND INFEKT_STATIC_RUNTIME_FLAGS)
+        target_link_options(${target} PRIVATE ${INFEKT_STATIC_RUNTIME_FLAGS})
+    endif()
+endfunction()
+
 set(INFEKT_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/engine" CACHE PATH "Engine source directory")
 
 # JUCE shell: VST3, CLAP and Standalone.  The raw VST3 below remains the
@@ -59,6 +80,8 @@ set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_WAYLAND_SUPPORT OFF CACHE BOOL "" FORCE)
+# Keep the build self-contained: never create a link in the user's VST3 folder.
+set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)
 set(SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst3sdk")
 add_subdirectory(third_party/vst3sdk EXCLUDE_FROM_ALL)
 
@@ -156,6 +179,7 @@ if(UNIX AND NOT APPLE)
     target_link_options(infekt-fm1 PRIVATE
         "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/resources/vst3.map")
 endif()
+infekt_static_runtime(infekt-fm1)
 
 # The engine is C99; keep its floating point behaviour stable.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -553,4 +577,8 @@ if(INFEKT_JUCE)
         juce::juce_audio_processors
         juce::juce_gui_basics
     )
+
+    infekt_static_runtime(infekt-fm1-juce_VST3)
+    infekt_static_runtime(infekt-fm1-juce_CLAP)
+    infekt_static_runtime(infekt-fm1-juce_Standalone)
 endif()

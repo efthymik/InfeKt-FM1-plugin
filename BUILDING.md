@@ -71,6 +71,12 @@ On Linux/ELF, the shared modules are linked with version scripts:
 parser symbols stay local. The raw VST3 target and the JUCE VST3/CLAP targets
 use the same maps.
 
+The Linux plugin modules, CLAP and Standalone also link `libstdc++` and
+`libgcc_s` statically (`-static-libstdc++ -static-libgcc`) when the compiler
+supports it. This avoids requiring the build host's newer C++ runtime on the
+target machine. Verify with `ldd` after building: the plugin module should not
+list `libstdc++.so` or `libgcc_s.so`.
+
 ## 4. Outputs
 
 ```text
@@ -138,8 +144,8 @@ cp -r build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3 ~/.vst3/
 cp build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap ~/.clap/
 ```
 
-The raw SDK build also creates a symlink at `~/.vst3/InfeKt-FM1.vst3` when
-`SMTG_CREATE_PLUGIN_LINK` is enabled.
+The raw SDK build does not create a link in `~/.vst3`; install the built bundle
+yourself if you want the host to find it.
 
 ## 8. Things to check by hand
 
@@ -156,3 +162,20 @@ The raw SDK build also creates a symlink at `~/.vst3/InfeKt-FM1.vst3` when
   control and is saved with the project.
 - Projects saved by an older build load and play as they did (they come back
   with resampling off).
+
+## 9. Current development caveats
+
+The last successful full build and test run was on the main implementation
+commit. The later changes have not been verified yet:
+
+- host BPM sync: check the JUCE `AudioPlayHead`, `AudioParameterBoolAttributes`
+  and raw VST3 `ProcessContext` paths;
+- host BPM adds parameter `405` and a sixth project-state global; check
+  `state_extension_test` and legacy-state decoding;
+- Linux export maps: confirm `vst3.map` and `clap.map` leave only the intended
+  entry points;
+- formatted settings writes, user-bank preset stepping, and the latest header/
+  tab/knob visual tweaks.
+
+HOST BPM is tempo following only. Full host transport/bar-phase sync is not
+planned. See the current `git log` for the latest feature history.
