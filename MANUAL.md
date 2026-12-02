@@ -877,25 +877,108 @@ A patch is the firmware's **256-byte dump**, plus a small extension:
 
 Factory banks A and B are embedded and read-only; they load through the same patch model as anything else.
 
-### 11.2 The "UNNAMED PATCH BYTES" grid
+### 11.2 The "RAW BYTES" page
 
-The last page shows a grid of 60 small knobs labelled `P001`, `P002`, … with the panel's own hint, *raw 0..127, kept for fidelity*.
+The fifth page is a grid of 60 small knobs labelled `P001`, `P002`, … with the
+hint *preservation / debug — most values doing nothing*. It is **hidden by
+default**; the DEFAULTS panel on ARP / SETTINGS has the `SHOW RAW PATCH BYTES`
+control. Turning it on opens a warning: `CANCEL`, Escape or a click outside
+leaves it off, and `I UNDERSTAND - SHOW` reveals the tab and switches to it.
+Turning the control off hides the tab again.
 
-These are patch bytes that have no control on any page and no meaning the engine knows about. They are **preserved and editable**, not discarded:
+These are patch bytes that have no control on any page and no meaning the engine
+knows about. They are **preserved and editable after the warning**, not
+discarded:
 
 - Byte 0 (format) and bytes 240–249 (the name) are excluded because they are handled elsewhere.
 - Bytes 192–239 are the modulation matrix and appear in the matrix panel.
 - What remains is 60 bytes.
 
-The factory banks really do use them: 27 of the 60 are non-zero somewhere in bank A, 26 in bank B. They are the firmware's bytes for features the engine does not expose. Keeping them visible means a factory patch survives a load/edit/save round trip unchanged, and it lets you experiment with undocumented parameters.
+The factory banks really do use them: 27 of the 60 are non-zero somewhere in bank A, 26 in bank B. They are the firmware's bytes for features the engine does not expose. Keeping them preserved means a factory patch survives a load/edit/save round trip unchanged, and the gate lets you experiment with undocumented parameters.
 
 Two of the 60 overlap something real: `P007` is the MIDI part volume (CC 7), which has no friendly control, and `P050` is a byte the engine names but never reads.
 
-> **NOTE** Treat the raw grid as a preservation/debug surface, not a parameter page. Most of the values do nothing here. If you save a patch with raw values changed, the change is stored but is unlikely to have an audible effect.
+> **NOTE** Treat the raw grid as a preservation/debug surface, not a parameter page. Most of the values do nothing here. If you save a patch with raw values changed, the change is stored but is unlikely to have an audible effect. Reload the patch to undo changes.
 
 ### 11.3 State
 
 The plugin's saved state is the whole patch, the shimmer extension, five engine globals (reverb full, osc clean, filter smooth, max voices, resampling) and bypass. A state saved before resampling existed loads with resampling off, so old projects play as they did.
+
+### 11.4 Changing the appearance
+
+Appearance is built in and settings-only: this version has no in-plugin theme
+picker, no theme JSON files, no `appearance.json` and no `Themes/` directory.
+The two settings keys are:
+
+```json
+{
+  "chrome": "frameless-cards",
+  "colorway": "cobalt"
+}
+```
+
+- `chrome`: `quiet-frames`, `frameless-cards` or `hairlines`
+- `colorway`: `cobalt` or `virus-red`
+
+The defaults are `frameless-cards` and `cobalt`; mixing the two variables gives
+the six curated combinations. If an older `settings.json` does not have these
+keys yet, add them to the existing object without removing the others. For
+example, the Virus Red colourway with quiet frames is:
+
+```json
+"chrome": "quiet-frames",
+"colorway": "virus-red"
+```
+
+Save the file, then **fully close and reopen the plugin editor** (or restart the
+host). The appearance is read when the editor is constructed, so it does not
+reload live. The palette and chrome tables are in `src/gui/Theme.cpp`.
+
+### 11.5 Settings and zoom
+
+UI zoom is global and remembered for the session, not stored in the project.
+`SAVE DEFAULTS` on ARP / SETTINGS stores the current zoom and the current
+resampling mode as defaults for new instances. A project always restores its own
+resampling setting; loading a project never changes the defaults.
+
+`settings.json` lives beside the user data (Linux:
+`~/.config/InfeKt-FM1/settings.json`) and is created with defaults on the first
+editor open:
+
+```json
+{
+  "uiScale": "auto",
+  "chrome": "frameless-cards",
+  "colorway": "cobalt",
+  "showRawPatchBytes": false,
+  "resamplerDefault": 3
+}
+```
+
+`uiScale` is `"auto"` or a percent; `resamplerDefault` is 0..3 (Off..High).
+Missing or invalid values fall back to those defaults, unknown keys are
+preserved, and writes are atomic. The `chrome` and `colorway` keys are described
+in 11.4.
+
+The header status line shows the version and `ENGINE / HOST / LATENCY /
+VOICES` above the patch buttons; the engine credit is on the logo tooltip.
+
+### 11.6 Loading, saving and bank folders
+
+Factory A/B are read-only. In the browser, a single click loads a row, and a
+click on the dimmed area outside the panel closes it. The USER tab shows folders
+first, then loose `.syx` files; a folder row shows its patch count, opens on a
+click, and offers a `BACK` row and a breadcrumb such as
+`USER / VINTAGE LEADS` while inside. Search filters the current folder.
+
+`SAVE` overwrites the loaded user file; `SAVE AS`, `IMPORT` and `EXPORT` use the
+file chooser. Importing a single patch loads it only. Importing a bank
+(concatenated single-program frames with extension frames, or raw 256-byte
+patches) creates `Patches/<bank file stem>/` and writes `001 <name>.syx`,
+`002 ...`, one per patch in order. An existing folder is never merged into; the
+new one gets a ` (2)`, ` (3)`, … suffix. The browser refreshes and loads the
+first patch. A `0x11` multi-program dump is detected but not expanded and is
+reported as unsupported.
 
 ---
 

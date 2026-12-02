@@ -25,19 +25,19 @@ OUT_JS = ROOT / "mockup" / "layout.js"
 # ---- the theme: flat, with a contrast ladder (page < panel < header strip;
 # control outlines >= 3:1 against the panel, section frames 2.5:1 against the\n# panel and 3:1 against the page; text 5.6:1 (hints) to 12:1) -----------------
 THEME = {
-    "bg": "#0d1015",
-    "header": "#171c24", "headerLine": "#303844",
-    "tab": "#1a2029", "tabLine": "#333c49", "tabText": "#a0abba",
-    "tabOn": "#262e39", "tabOnLine": "#66748c", "tabOnText": "#ffffff",
-    "footer": "#0a0c10", "footerLine": "#262d37", "footerText": "#929dac", "footerValue": "#d0d7e1",
-    "panel": "#1d232c", "panelLine": "#566173", "panelHead": "#262e39",
-    "title": "#eef2f7", "hint": "#9ca7b6", "sep": "#2e3641",
+    "bg": "#0b0f14",
+    "header": "#161b23", "headerLine": "#2a323d",
+    "tab": "#171d25", "tabLine": "#2b3440", "tabText": "#a0abba",
+    "tabOn": "#202833", "tabOnLine": "#5a6a80", "tabOnText": "#ffffff",
+    "footer": "#080b0f", "footerLine": "#202832", "footerText": "#929dac", "footerValue": "#d0d7e1",
+    "panel": "#171d25", "panelLine": "#2f3946", "panelHead": "#222a34",
+    "title": "#eef2f7", "hint": "#9ca7b6", "sep": "#242c36",
     "label": "#cdd4de", "labelHot": "#a5d8fc", "value": "#8fcdfb",
     "accent": "#4aa8f0", "track": "#0b0e13",
-    "knob": "#3c4654", "knobRim": "#76839a", "knobRimHot": "#b2bdcc", "pointer": "#ffffff",
-    "well": "#0e1217", "wellLine": "#66748c", "wellText": "#8fcdfb", "arrow": "#a3b0c2",
-    "led": "#29313d", "ledOff": "#46505f",
-    "button": "#252d38", "buttonLine": "#66748c", "buttonText": "#d6dce5", "buttonHot": "#8a99b0",
+    "knob": "#3a4552", "knobRim": "#718096", "knobRimHot": "#b2bdcc", "pointer": "#ffffff",
+    "well": "#0c1117", "wellLine": "#55647a", "wellText": "#8fcdfb", "arrow": "#a3b0c2",
+    "led": "#29313d", "ledOff": "#46505f", "ledOn": "#4aa8f0",
+    "button": "#222a35", "buttonLine": "#55647a", "buttonText": "#d6dce5", "buttonHot": "#8a99b0",
     "lcd": "#0a0e13", "lcdLine": "#3f4b5c", "lcdName": "#b0e0ff", "lcdSource": "#4aa8f0",
     "lcdParam": "#7eabc8", "lcdValue": "#f0f8ff", "edited": "#ff7b72",
     "dim": "#5b6574",
@@ -47,7 +47,7 @@ THEME = {
 
 # ---- metrics (px at 100 %) and font sizes (point heights = CSS px) -------
 METRICS = {
-    "canvasW": 1120, "canvasH": 620, "headerH": 58, "navH": 34, "footerH": 20,
+    "canvasW": 1120, "canvasH": 620, "headerH": 58, "navH": 34, "footerH": 0,
     "padX": 8, "padY": 7, "gap": 6,
     "secHead": 21, "bodyX": 6, "bodyTop": 2, "bodyBottom": 4,
     "cellH": 64, "smallH": 50, "knob": 40, "smallKnob": 28,
@@ -63,7 +63,7 @@ METRICS = {
 DEFAULT_W = {"knob": 62, "knobv": 96, "combo": 62, "toggle": 62}
 SMALL_W = 50
 TYPES = ("knob", "knobv", "combo", "toggle")
-KINDS = ("rows", "grid", "matrix", "chain", "patch")
+KINDS = ("rows", "grid", "matrix", "chain", "patch", "state", "defaults")
 SPECIAL_IDS = {"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "wglide", "maxVoices",
                "resampler", "reverbFull", "oscClean", "filterSmooth", "bypass"}
 
@@ -248,7 +248,7 @@ def main():
     L.append("")
     L.append("enum class Ctl : uint8_t { knob, knobv, combo, toggle };")
     L.append("enum class Ctx : uint8_t { none, reverb, delay };")
-    L.append("enum class Kind : uint8_t { rows, grid, matrix, chain, patch };")
+    L.append("enum class Kind : uint8_t { rows, grid, matrix, chain, patch, state, defaults };")
     L.append("")
     L.append("struct Control {")
     L.append("    const char* id;      /* the parameter id (p017: patch byte 17) */")

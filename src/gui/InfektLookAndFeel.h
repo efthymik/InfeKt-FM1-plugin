@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The editor's look: flat fills, 1 px outlines, arcs and Manrope, in the
- * palette of ui_layout.h (generated with the HTML mockup's). */
+/* The editor's look: flat fills, 1 px outlines, arcs and Manrope, using the
+ * active built-in palette (Theme.h). */
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -8,28 +8,14 @@
 
 #include <cmath>
 
+#include "Theme.h"
 #include "ui_layout.h"
 
 namespace infekt::gui {
 
-namespace th = ui::theme;
-
 class InfektLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
-    /* the older names the patch browser uses */
-    static constexpr juce::uint32 page     = th::bg;
-    static constexpr juce::uint32 well     = th::well;
-    static constexpr juce::uint32 card     = th::panel;
-    static constexpr juce::uint32 raised   = th::button;
-    static constexpr juce::uint32 line     = th::panelLine;
-    static constexpr juce::uint32 hairline = th::sep;
-    static constexpr juce::uint32 track    = th::track;
-    static constexpr juce::uint32 text     = th::title;
-    static constexpr juce::uint32 text2    = th::label;
-    static constexpr juce::uint32 text3    = th::hint;
-    static constexpr juce::uint32 accent   = th::accent;
-
     enum Weight { regular, medium, bold };
 
     /* pointHeight is the em size (CSS px at 100 %); tracking is extra space
@@ -57,48 +43,66 @@ public:
     }
 
     static juce::Colour colour(juce::uint32 argb) { return juce::Colour(argb); }
+    static juce::Colour colour(const juce::Colour& value) { return value; }
 
-    InfektLookAndFeel()
+    explicit InfektLookAndFeel(const Appearance& appearance = activeAppearance())
+        : appearance_(appearance)
     {
-        setColour(juce::ResizableWindow::backgroundColourId, colour(th::bg));
-        setColour(juce::DocumentWindow::backgroundColourId, colour(th::bg));
-        setColour(juce::Label::textColourId, colour(th::title));
-        setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-        setColour(juce::TextButton::buttonColourId, colour(th::button));
-        setColour(juce::TextButton::buttonOnColourId, colour(th::accent));
-        setColour(juce::TextButton::textColourOffId, colour(th::buttonText));
-        setColour(juce::TextButton::textColourOnId, colour(th::tabOnText));
-        setColour(juce::ComboBox::backgroundColourId, colour(th::well));
-        setColour(juce::ComboBox::textColourId, colour(th::wellText));
-        setColour(juce::ComboBox::outlineColourId, colour(th::wellLine));
-        setColour(juce::ComboBox::arrowColourId, colour(th::arrow));
-        setColour(juce::PopupMenu::backgroundColourId, colour(th::panelHead));
-        setColour(juce::PopupMenu::textColourId, colour(th::title));
-        setColour(juce::PopupMenu::headerTextColourId, colour(th::hint));
-        setColour(juce::PopupMenu::highlightedBackgroundColourId, colour(th::accent));
-        setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
-        setColour(juce::TextEditor::backgroundColourId, colour(th::well));
-        setColour(juce::TextEditor::textColourId, colour(th::wellText));
-        setColour(juce::TextEditor::outlineColourId, colour(th::wellLine));
-        setColour(juce::TextEditor::focusedOutlineColourId, colour(th::accent));
-        setColour(juce::TextEditor::highlightColourId, colour(th::accent).withAlpha(0.35f));
-        setColour(juce::CaretComponent::caretColourId, colour(th::title));
-        setColour(juce::Slider::thumbColourId, colour(th::pointer));
-        setColour(juce::Slider::rotarySliderFillColourId, colour(th::accent));
-        setColour(juce::Slider::rotarySliderOutlineColourId, colour(th::track));
-        setColour(juce::ScrollBar::thumbColourId, colour(th::wellLine));
-        setColour(juce::ScrollBar::trackColourId, colour(th::well));
-        setColour(juce::ListBox::backgroundColourId, colour(th::panel));
-        setColour(juce::ListBox::outlineColourId, colour(th::panelLine));
-        setColour(juce::ListBox::textColourId, colour(th::title));
-        setColour(juce::TooltipWindow::backgroundColourId, colour(th::panelHead));
-        setColour(juce::TooltipWindow::textColourId, colour(th::title));
-        setColour(juce::TooltipWindow::outlineColourId, colour(th::panelLine));
-        setColour(juce::AlertWindow::backgroundColourId, colour(th::panel));
-        setColour(juce::AlertWindow::textColourId, colour(th::title));
-        setColour(juce::AlertWindow::outlineColourId, colour(th::panelLine));
+        applyAppearance();
     }
 
+    const Appearance& appearance() const { return appearance_; }
+
+    void setAppearance(const Appearance& appearance)
+    {
+        appearance_ = appearance;
+        applyAppearance();
+    }
+
+private:
+    void applyAppearance()
+    {
+        const auto& p = appearance_.palette;
+        setColour(juce::ResizableWindow::backgroundColourId, p.bg);
+        setColour(juce::DocumentWindow::backgroundColourId, p.bg);
+        setColour(juce::Label::textColourId, p.title);
+        setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        setColour(juce::TextButton::buttonColourId, p.button);
+        setColour(juce::TextButton::buttonOnColourId, p.accent);
+        setColour(juce::TextButton::textColourOffId, p.buttonText);
+        setColour(juce::TextButton::textColourOnId, p.tabOnText);
+        setColour(juce::ComboBox::backgroundColourId, p.well);
+        setColour(juce::ComboBox::textColourId, p.wellText);
+        setColour(juce::ComboBox::outlineColourId, p.wellLine);
+        setColour(juce::ComboBox::arrowColourId, p.arrow);
+        setColour(juce::PopupMenu::backgroundColourId, p.panelHead);
+        setColour(juce::PopupMenu::textColourId, p.title);
+        setColour(juce::PopupMenu::headerTextColourId, p.hint);
+        setColour(juce::PopupMenu::highlightedBackgroundColourId, p.accent);
+        setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
+        setColour(juce::TextEditor::backgroundColourId, p.well);
+        setColour(juce::TextEditor::textColourId, p.wellText);
+        setColour(juce::TextEditor::outlineColourId, p.wellLine);
+        setColour(juce::TextEditor::focusedOutlineColourId, p.accent);
+        setColour(juce::TextEditor::highlightColourId, p.accent.withAlpha(0.35f));
+        setColour(juce::CaretComponent::caretColourId, p.title);
+        setColour(juce::Slider::thumbColourId, p.pointer);
+        setColour(juce::Slider::rotarySliderFillColourId, p.accent);
+        setColour(juce::Slider::rotarySliderOutlineColourId, p.track);
+        setColour(juce::ScrollBar::thumbColourId, p.wellLine);
+        setColour(juce::ScrollBar::trackColourId, p.well);
+        setColour(juce::ListBox::backgroundColourId, p.panel);
+        setColour(juce::ListBox::outlineColourId, p.panelLine);
+        setColour(juce::ListBox::textColourId, p.title);
+        setColour(juce::TooltipWindow::backgroundColourId, p.panelHead);
+        setColour(juce::TooltipWindow::textColourId, p.title);
+        setColour(juce::TooltipWindow::outlineColourId, p.panelLine);
+        setColour(juce::AlertWindow::backgroundColourId, p.panel);
+        setColour(juce::AlertWindow::textColourId, p.title);
+        setColour(juce::AlertWindow::outlineColourId, p.panelLine);
+    }
+
+public:
     juce::Font getLabelFont(juce::Label&) override { return font(ui::metrics::fInfo, medium); }
     juce::Font getComboBoxFont(juce::ComboBox&) override { return font(ui::metrics::fCombo); }
     juce::Font getPopupMenuFont() override { return font(12.5f, medium); }
@@ -126,7 +130,7 @@ public:
 
         juce::Path trackPath;
         trackPath.addCentredArc(c.x, c.y, r, r, 0.0f, startAngle, endAngle, true);
-        g.setColour(colour(th::track));
+        g.setColour(colour(palette().track));
         g.strokePath(trackPath, arcStroke);
 
         const float angle = startAngle + pos * (endAngle - startAngle);
@@ -140,20 +144,20 @@ public:
             juce::Path valuePath;
             valuePath.addCentredArc(c.x, c.y, r, r, 0.0f, juce::jmin(from, angle),
                                     juce::jmax(from, angle), true);
-            g.setColour(colour(th::accent));
+            g.setColour(colour(palette().accent));
             g.strokePath(valuePath, arcStroke);
         }
 
         const float body = size * 0.3f;
-        g.setColour(colour(th::knob));
+        g.setColour(colour(palette().knob));
         g.fillEllipse(c.x - body, c.y - body, body * 2.0f, body * 2.0f);
         const bool hot = slider.isMouseOverOrDragging()
                       || static_cast<bool>(slider.getProperties()["hot"]);
-        g.setColour(colour(hot ? th::knobRimHot : th::knobRim));
+        g.setColour(colour(hot ? palette().knobRimHot : palette().knobRim));
         g.drawEllipse(c.x - body, c.y - body, body * 2.0f, body * 2.0f, 1.0f);
 
         const float r0 = size * 0.09f, r1 = size * 0.26f;
-        g.setColour(colour(th::pointer));
+        g.setColour(colour(palette().pointer));
         g.drawLine(c.x + std::sin(angle) * r0, c.y - std::cos(angle) * r0,
                    c.x + std::sin(angle) * r1, c.y - std::cos(angle) * r1,
                    juce::jmax(1.6f, size * 0.055f));
@@ -169,24 +173,24 @@ public:
                                                    static_cast<float>(width), static_cast<float>(height));
         const float cy = bounds.getCentreY();
         const auto trackRect = juce::Rectangle<float>(bounds.getX(), cy - 2.0f, bounds.getWidth(), 4.0f);
-        g.setColour(colour(th::track));
+        g.setColour(colour(palette().track));
         g.fillRoundedRectangle(trackRect, 2.0f);
-        g.setColour(colour(th::wellLine));
+        g.setColour(colour(palette().wellLine));
         g.drawRoundedRectangle(trackRect.reduced(0.5f), 2.0f, 1.0f);
 
         const double lo = slider.getMinimum(), hi = slider.getMaximum();
         const float zero = bounds.getX() + bounds.getWidth()
                          * static_cast<float>(hi > lo ? (64.0 - lo) / (hi - lo) : 0.5);
-        g.setColour(colour(th::accent));
+        g.setColour(colour(palette().accent));
         g.fillRect(juce::Rectangle<float>(juce::jmin(zero, sliderPos), cy - 2.0f,
                                           std::abs(sliderPos - zero), 4.0f));
-        g.setColour(colour(th::knobRim));
+        g.setColour(colour(palette().knobRim));
         g.fillRect(juce::Rectangle<float>(zero, cy - 6.0f, 1.0f, 12.0f));
 
         const auto handle = juce::Rectangle<float>(10.0f, 12.0f).withCentre({sliderPos, cy});
         g.setColour(juce::Colour(0xffdfe6efu));
         g.fillRoundedRectangle(handle, 2.0f);
-        g.setColour(colour(slider.isMouseOverOrDragging() ? th::knobRimHot : th::knobRim));
+        g.setColour(colour(slider.isMouseOverOrDragging() ? palette().knobRimHot : palette().knobRim));
         g.drawRoundedRectangle(handle.reduced(0.5f), 2.0f, 1.0f);
     }
 
@@ -202,23 +206,23 @@ public:
             juce::Path shape;
             shape.addRoundedRectangle(r.getX() + 0.5f, r.getY() + 0.5f, r.getWidth() - 1.0f,
                                       r.getHeight(), 4.0f, 4.0f, true, true, false, false);
-            g.setColour(colour(on ? th::tabOn : th::tab));
+            g.setColour(colour(on ? palette().tabOn : palette().tab));
             g.fillPath(shape);
-            g.setColour(colour(on ? th::tabOnLine : th::tabLine));
+            g.setColour(colour(on ? palette().tabOnLine : palette().tabLine));
             g.strokePath(shape, juce::PathStrokeType(1.0f));
             if (on) {
-                g.setColour(colour(th::accent));
+                g.setColour(colour(palette().accent));
                 g.fillRoundedRectangle(r.getX() + 10.0f, r.getY(), r.getWidth() - 20.0f, 3.0f, 1.5f);
             }
             return;
         }
         r = r.reduced(0.5f);
         const bool toggled = b.getToggleState();
-        g.setColour(colour(toggled ? th::tabOn : th::button).brighter(down ? 0.15f : highlighted ? 0.07f : 0.0f));
+        g.setColour(colour(toggled ? palette().tabOn : palette().button).brighter(down ? 0.15f : highlighted ? 0.07f : 0.0f));
         g.fillRoundedRectangle(r, 3.0f);
         const bool primary = static_cast<bool>(b.getProperties()["primary"]);
-        g.setColour(colour(highlighted || down ? th::buttonHot
-                           : primary || toggled ? th::accent : th::buttonLine));
+        g.setColour(colour(highlighted || down ? palette().buttonHot
+                           : primary || toggled ? palette().accent : palette().buttonLine));
         g.drawRoundedRectangle(r, 3.0f, 1.0f);
     }
 
@@ -226,8 +230,10 @@ public:
     {
         const bool tabButton = static_cast<bool>(b.getProperties()["tab"]);
         const bool on = b.getToggleState();
-        g.setColour(colour(tabButton ? (on ? th::tabOnText : highlighted ? th::title : th::tabText)
-                                     : (highlighted ? 0xffffffffu : th::buttonText)));
+        const auto textColour = tabButton
+            ? (on ? palette().tabOnText : highlighted ? palette().title : palette().tabText)
+            : (highlighted ? juce::Colours::white : palette().buttonText);
+        g.setColour(colour(textColour));
         g.setFont(getTextButtonFont(b, b.getHeight()));
         g.drawText(b.getButtonText(), b.getLocalBounds().reduced(2, 0),
                    juce::Justification::centred, false);
@@ -238,11 +244,11 @@ public:
                           bool highlighted, bool) override
     {
         const auto r = b.getLocalBounds().toFloat().reduced(0.5f);
-        g.setColour(colour(th::led));
+        g.setColour(colour(palette().led));
         g.fillRoundedRectangle(r, 3.0f);
-        g.setColour(colour(highlighted ? th::knobRimHot : th::wellLine));
+        g.setColour(colour(highlighted ? palette().knobRimHot : palette().wellLine));
         g.drawRoundedRectangle(r, 3.0f, 1.0f);
-        g.setColour(colour(b.getToggleState() ? th::accent : th::ledOff));
+        g.setColour(colour(b.getToggleState() ? palette().ledOn : palette().ledOff));
         g.fillRoundedRectangle(juce::Rectangle<float>(20.0f, 6.0f).withCentre(r.getCentre()), 2.0f);
     }
 
@@ -251,9 +257,9 @@ public:
     {
         const auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width),
                                               static_cast<float>(height)).reduced(0.5f);
-        g.setColour(colour(th::well));
+        g.setColour(colour(palette().well));
         g.fillRoundedRectangle(r, 3.0f);
-        g.setColour(colour(box.isMouseOver(true) ? th::knobRimHot : th::wellLine));
+        g.setColour(colour(box.isMouseOver(true) ? palette().knobRimHot : palette().wellLine));
         g.drawRoundedRectangle(r, 3.0f, 1.0f);
 
         juce::Path arrowPath;
@@ -261,7 +267,7 @@ public:
         arrowPath.startNewSubPath(ax - 3.5f, ay - 1.75f);
         arrowPath.lineTo(ax, ay + 1.75f);
         arrowPath.lineTo(ax + 3.5f, ay - 1.75f);
-        g.setColour(colour(th::arrow));
+        g.setColour(colour(palette().arrow));
         g.strokePath(arrowPath, juce::PathStrokeType(1.4f));
     }
 
@@ -277,14 +283,17 @@ public:
     void drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height,
                        bool isVertical, int thumbStart, int thumbSize, bool, bool) override
     {
-        g.setColour(colour(th::well));
+        g.setColour(colour(palette().well));
         g.fillRect(x, y, width, height);
         const auto thumb = isVertical
             ? juce::Rectangle<int>(x + 3, y + thumbStart, width - 6, thumbSize)
             : juce::Rectangle<int>(x + thumbStart, y + 3, thumbSize, height - 6);
-        g.setColour(colour(th::wellLine));
+        g.setColour(colour(palette().wellLine));
         g.fillRoundedRectangle(thumb.toFloat(), 3.0f);
     }
+
+private:
+    Appearance appearance_;
 };
 
 } // namespace infekt::gui

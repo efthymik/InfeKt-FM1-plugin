@@ -302,6 +302,63 @@ function gridLayout(items, cols, body, cellH) {
 }
 
 /* ------------------------------------------------------------ sections */
+/* the DEFAULTS and PROJECT / GLOBAL panels (the product's custom sections) */
+function defaultsPanel(body) {
+  const bx = body.x, by = body.y, bw = body.w;
+  const save = box("btn", bx + 4, by + 10, 140, 26, canvas, "button");
+  save.textContent = "SAVE DEFAULTS";
+  Object.assign(save.style, { fontFamily: "Manrope, sans-serif", fontWeight: "700",
+    fontSize: M.fButton + "px", letterSpacing: (0.04 * M.fButton) + "px", borderColor: T.accent });
+  text("UI ZOOM", bx + 4, by + 46, 70, 18, { size: M.fInfo, color: T.hint, track: 0.06 });
+  text("AUTO", bx + 78, by + 46, 80, 18, { size: M.fInfo, color: T.title });
+  text("RESAMPLING", bx + 180, by + 46, 90, 18, { size: M.fInfo, color: T.hint, track: 0.06 });
+  text("HIGH", bx + 274, by + 46, 80, 18, { size: M.fInfo, color: T.title });
+  text("STORES THE CURRENT UI ZOOM AND RESAMPLING FOR NEW INSTANCES.",
+       bx + 4, by + 70, Math.round(bw * 0.52) - 12, 18,
+       { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
+  const rx = bx + Math.round(bw * 0.52);
+  const toggle = box("led", rx, by + 12, M.ledW, M.ledH, canvas, "button");
+  const bar = box("", 9, 6, 20, 6, toggle);
+  bar.style.borderRadius = "2px";
+  bar.style.background = T.ledOff;
+  text("SHOW RAW PATCH BYTES", rx + M.ledW + 10, by + 11, 220, 20,
+       { size: M.fInfo, color: T.label, track: 0.04 });
+  text("PRESERVED IN THE PATCH; THE RAW PAGE IS HIDDEN BY DEFAULT.",
+       rx, by + 46, bw - (rx - bx) - 8, 18,
+       { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
+  text("FACTORY PATCHES USE 27 OF THE 60 UNNAMED BYTES.",
+       rx, by + 66, bw - (rx - bx) - 8, 18,
+       { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
+  let on = false;
+  toggle.onclick = () => {
+    on = !on;
+    bar.style.background = on ? T.accent : T.ledOff;
+    if (window.__setRawPage) window.__setRawPage(on);
+  };
+}
+
+function statePanel(body) {
+  const rows = [
+    ["PATCH / SHIMMER / ROUTES", "WITH THE PROJECT"],
+    ["RESAMPLING", "PROJECT + DEFAULT"],
+    ["MAX VOICES", "WITH THE PROJECT"],
+    ["UI ZOOM", "GLOBAL + SESSION"],
+    ["RAW PATCH BYTES", "PRESERVED / HIDDEN"],
+  ];
+  let y = body.y + 4;
+  const col = Math.round(body.w * 0.60);
+  for (const [k, v] of rows) {
+    text(k, body.x + 8, y, col - 8, 17, { size: M.fHint, weight: 500, color: T.hint, track: 0.04 });
+    text(v, body.x + col, y, body.w - col - 8, 17,
+         { size: M.fHint, weight: 700, color: T.title, align: "r", track: 0.03 });
+    y += 19;
+  }
+  if (body.h >= 145)
+    text("SOUND SETTINGS FOLLOW THE PROJECT; UI PREFERENCES ARE GLOBAL.",
+         body.x + 8, body.y + body.h - 20, body.w - 16, 16,
+         { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
+}
+
 function section(r) {
   const s = r.sec;
   const frame = box("sec", r.x, r.y, r.w, r.h);
@@ -322,6 +379,8 @@ function section(r) {
   } else if (s.kind === "matrix") matrix(body);
   else if (s.kind === "chain") chain(body);
   else if (s.kind === "patch") patch(body);
+  else if (s.kind === "defaults") defaultsPanel(body);
+  else if (s.kind === "state") statePanel(body);
 }
 
 /* matrix: slot | source | arrow | destination | amount | value */
@@ -486,14 +545,14 @@ function header() {
 
   let x = 584;
   for (const [label, w] of [["BROWSE", 72], ["INIT", 50], ["SAVE", 54], ["SAVE AS", 72], ["IMPORT", 66], ["EXPORT", 66]]) {
-    const b = box("btn", x, 16, w, 26, canvas, "button");
+    const b = box("btn", x, 20, w, 26, canvas, "button");
     b.textContent = label;
     Object.assign(b.style, { fontSize: M.fButton + "px", letterSpacing: 0.04 * M.fButton + "px" });
     if (label === "BROWSE") b.style.borderColor = T.accent;
     x += w + 5;
   }
-  text("UI", 1004, 16, 24, 26, { size: M.fHint, color: T.hint, align: "r", track: 0.1 });
-  const ui = box("combo", 1032, 16, 76, 26, canvas, "select");
+  text("UI", 1004, 20, 24, 26, { size: M.fHint, color: T.hint, align: "r", track: 0.1 });
+  const ui = box("combo", 1032, 20, 76, 26, canvas, "select");
   ui.style.fontSize = M.fCombo + "px";
   for (const t of ["AUTO", "90%", "100%", "110%", "125%", "150%", "200%"]) { const o = document.createElement("option"); o.textContent = t; ui.appendChild(o); }
 }
@@ -514,19 +573,16 @@ function latency(host, mode) {
   if (mode <= 0 || host === 44100) return 128;
   return Math.round((128 + half(44100, host, mode)) * host / 44100 + half(host, 44100, mode));
 }
-let footerLeft;
-function footer() {
-  const bg = box("", 0, M.canvasH - M.footerH, M.canvasW, M.footerH);
-  Object.assign(bg.style, { background: T.footer, borderTop: `1px solid ${T.footerLine}` });
-  footerLeft = text("", 12, M.canvasH - M.footerH, 700, M.footerH, { size: M.fFooter, weight: 500, color: T.footerText, track: 0.06 });
-  footerLeft.style.whiteSpace = "pre";
-  text("INFEKT-FM1 0.1.0  /  ENGINE BY J0KERPACK", 600, M.canvasH - M.footerH, 508, M.footerH,
-       { size: M.fFooter, weight: 500, color: T.footerText, align: "r", track: 0.06 });
+function statusBand() {
+  const x = 584, y = 3, w = 524, h = 12;
+  text("INFEKT-FM1 0.1.0", x, y, 112, h,
+       { size: 9, weight: 500, color: T.footerText, track: 0.04 });
+  const status = text("", x + 112, y, w - 112, h,
+                      { size: 9.5, weight: 500, color: T.footerText, align: "r", track: 0.04 });
   const upd = () => {
     const host = 48000, engine = state.resampler ? 44100 : host;
     const v = s => `<span style="position:static;color:${T.footerValue};font-weight:700">${s}</span>`;
-    footerLeft.innerHTML = `ENGINE ${v((engine / 1000).toFixed(1) + " kHz")}  /  HOST ${v(host / 1000 + " kHz")}  /  `
-      + `LATENCY ${v(latency(host, state.resampler))}  /  VOICES ${v(state.maxVoices)}`;
+    status.innerHTML = `ENGINE ${v((engine / 1000).toFixed(1) + " kHz")}  /  HOST ${v(host / 1000 + " kHz")}  /  LATENCY ${v(latency(host, state.resampler))}  /  VOICES ${v(state.maxVoices)}`;
   };
   globals.push(upd); upd();
 }
@@ -556,7 +612,7 @@ function show(i) {
 /* ------------------------------------------------------------ build */
 header();
 tabs();
-footer();
+statusBand();
 const content = { x: M.padX, y: M.headerH + M.navH + M.padY, w: M.canvasW - 2 * M.padX,
                   h: M.canvasH - M.headerH - M.navH - M.footerH - 2 * M.padY };
 UI.pages.forEach((p, i) => {
@@ -572,6 +628,16 @@ globals.push(id => { if (id === "p112") refreshCtx(); refreshHeader(); });
 refreshCtx();
 refreshHeader();
 show(0);
+if (pages.length > 4) {
+  pages[4].tab.style.display = "none";
+  window.__setRawPage = visible => {
+    pages[4].tab.style.display = visible ? "" : "none";
+    if (visible) show(4);
+    else if (pages[4].tab.classList.contains("on")) show(3);
+  };
+} else {
+  window.__setRawPage = () => {};
+}
 window.__show = show;
 window.__overflow = () => labels.filter(({ label }) => label.scrollWidth > label.clientWidth + 0.5)
   .map(({ c, label, w }) => `${c.id} "${label.textContent}" ${label.scrollWidth}/${w}`);

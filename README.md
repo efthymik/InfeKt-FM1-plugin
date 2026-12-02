@@ -17,7 +17,7 @@ This is the first working cut:
 - plugin starts on Init Saw; factory patches load through the same patch model
 - shimmer extension values, routes and W GLIDE applied to the engine
 - JUCE shell: VST3, CLAP and Standalone
-- custom 1120x620 editor in four pages (Osirus-style), fixed UI scaling, generated from one layout file shared with an HTML mockup
+- custom 1120x620 editor in five pages (Osirus-style), fixed UI scaling, generated from one layout file shared with an HTML mockup; built-in chrome/colorway settings
 - one complete, independent engine per plugin instance (no instance cap)
 - voice pool bound 128, MAX VOICES 1..128 (default 32); MAX VOICES 1 is true mono
 - UNISON MAX 12 == MONO UNI MAX 12, STEAL on
@@ -150,14 +150,17 @@ cmake --build build --target infekt_render_test infekt_state_test infekt_state_e
 `infekt_events_test` checks that MIDI events reach the engine at any offset of any call size (an event after the call's last 128-frame render used to be dropped) and that a controller 0..119 is mirrored into the patch bytes.
 `infekt_resampler_test` checks the sinc converter on sines at each quality and direction (44.1 -> 48/96 kHz, 48/96 -> 44.1 kHz), the reported latency, that 44.1 kHz renders bit-identically with resampling on and off, that a converted 48 kHz render does not depend on the host's call sizes, that the input bus is converted, and switching the mode while running.
 
-The JUCE processor has its own smoke test:
+The JUCE processor test also covers the settings file, all six appearance combinations,
+resampling default seeding and state restore, UI zoom session memory and
+`SAVE DEFAULTS`, the patch browser's single-click/folder navigation and outside
+close, bank split/import/collision handling, and the raw-bytes gate:
 
 ```sh
 cmake --build build --target infekt-juce-processor-test -j
 ./build/infekt-juce-processor-test_artefacts/Release/infekt-juce-processor-test
 ```
 
-It loads A001, compares the JUCE render sample for sample with `EngineHost`, round-trips the version-1 state, and writes PNG snapshots of the editor (each page, three scales, the patch browser) to `<temp>/infekt-gui/`.
+It loads A001, compares the JUCE render sample for sample with `EngineHost`, round-trips the version-1 state, and writes PNG snapshots of the editor (each page including RAW BYTES, three scales, the raw warning and the patch browser) to `<temp>/infekt-gui/`.
 
 Both VST3 targets can be checked with the SDK validator:
 
@@ -199,18 +202,21 @@ VST3 MIDI mapping is implemented through `IMidiMapping`. The engine's default CC
 ## GUI
 
 The JUCE editor is a fixed **1120x620** canvas (it fits a 720p screen with a
-host's window frame at 100%), in four pages after the Osirus layout: every
-section of a page is on screen at once, nothing is nested in tabs.
+host's window frame at 100%), in five pages after the Osirus layout: every
+section of a page is on screen at once, nothing is nested in tabs. The RAW
+BYTES page is hidden until it is explicitly enabled.
 
 ```text
-header:  logo, < patch display >, BROWSE INIT SAVE SAVE-AS IMPORT EXPORT, UI scale
+header:  logo, < patch display >, BROWSE INIT SAVE SAVE-AS IMPORT EXPORT, UI scale,
+         and the status line above them (version, engine/host rate, latency, voices)
 pages:   OSC / FILTER    oscillators 1-3, unison/phase, mixer, voice, filters, both envelopes
          LFO / MATRIX    LFO 1-3 with their direct targets, the 9-slot matrix, velocity
          EFFECTS         input, distortion, chorus, delay/reverb, shimmer, signal flow,
                          output, phaser, EQ
          ARP / SETTINGS  arpeggiator, engine (RESAMPLING, REVERB FULL, OSC CLEAN,
-                         FILTER SMOOTH, BYPASS), patch name/info, the unnamed patch bytes
-status:  engine rate, host rate, latency, voices
+                         FILTER SMOOTH, BYPASS), patch name/info, PROJECT / GLOBAL,
+                         DEFAULTS (SAVE DEFAULTS, SHOW RAW PATCH BYTES, current defaults)
+         RAW BYTES       the 60 unnamed patch bytes, 15 columns, gated and off by default
 ```
 
 The patch display shows the source (A001, B012, INIT, USER) and name, EDITED
@@ -225,31 +231,96 @@ a byte that can carry a shimmer destination offer SHIM AMT / SHIM MOD. The patch
 name is edited on the ARP / SETTINGS page (bytes 240..249).
 
 The layout is data: `resources/ui/layout.json` describes the pages, sections and
-controls, and `tools/gen_ui_layout.py` turns it (with the theme and metrics) into
-`src/gui/ui_layout.h` for the editor and `mockup/layout.js` for the HTML mockup
-(`mockup/index.html`), which runs the same layout arithmetic. Edit the JSON,
-run the script, and both follow. The generator checks every control against the
-firmware's parameter table, and lists every patch byte no page names on the
-UNNAMED PATCH BYTES panel.
+controls, and `tools/gen_ui_layout.py` turns it (with the metrics and the default
+Cobalt theme used by the mockup) into `src/gui/ui_layout.h` for the editor and
+`mockup/layout.js` for the HTML mockup (`mockup/index.html`), which runs the same
+layout arithmetic. Edit the JSON, run the script, and both follow. The generator
+checks every control against the firmware's parameter table; the RAW BYTES page
+lists every patch byte no other page names.
 
-The look is flat: fills, 1 px outlines and arcs, with a contrast ladder (page,
-panels, header strips). Control outlines (combos, buttons, knob rims) are at 3:1
-or more against the panel, section frames at 2.5:1 against the panel and 3:1
-against the page, and text between 5.6:1 (hints) and 12:1.
+### Changing the appearance
 
-Scaling: `AUTO`, `90%`, `100%`, `110%`, `125%`, `150%`, `200%` (AUTO takes the
-largest step that fits the screen). The setting is global, not per project.
+The look is built in and settings-only: there is no in-plugin theme picker in
+this version, and no theme JSON files, `appearance.json` or `Themes/` directory.
+Appearance is controlled by two keys in `settings.json`:
+
+```json
+{
+  "chrome": "frameless-cards",
+  "colorway": "cobalt"
+}
+```
+
+- `chrome`: `quiet-frames`, `frameless-cards`, `hairlines`
+- `colorway`: `cobalt`, `virus-red`
+
+The defaults are `frameless-cards` and `cobalt`; the six cross-combinations are
+the curated set. If an older `settings.json` does not have the two keys yet, add
+them to the existing object — do not delete the other keys. For the crimson
+look, for example:
+
+```json
+"chrome": "frameless-cards",
+"colorway": "virus-red"
+```
+
+Save the file and **fully close and reopen the plugin editor** (or restart the
+host); the appearance is read when the editor is constructed. The palette and
+chrome tables live in `src/gui/Theme.cpp`.
+
+Scaling: `AUTO`, `90%`, `100%`, `110%`, `125%`, `150%`, `200%`, with custom
+percent sizes allowed by the host or the combo. UI zoom is global, not per
+project. It is remembered for the session by the processor and saved as a
+default only by `SAVE DEFAULTS`; `SAVE DEFAULTS` also stores the current
+resampling mode as the default for new instances. A project always carries its
+own resampling setting.
 
 - Linux settings: `~/.config/InfeKt-FM1/settings.json`
 - Linux user patches: `~/.local/share/InfeKt-FM1/Patches`
 - macOS: `~/Library/Application Support/InfeKt-FM1`
 - Windows: `%APPDATA%\InfeKt-FM1`
 
+`settings.json` keys and defaults:
+
+```json
+{
+  "uiScale": "auto",
+  "chrome": "frameless-cards",
+  "colorway": "cobalt",
+  "showRawPatchBytes": false,
+  "resamplerDefault": 3
+}
+```
+
+Missing or invalid values fall back to those defaults. The file is created on
+the first editor open, written atomically, and unknown keys are preserved.
+`showRawPatchBytes` is written only when the raw gate is confirmed or turned
+off. `resamplerDefault` is 0..3 (Off..High). The processor reads it for new
+instances but never writes settings.
+
 `BROWSE` opens the factory/init/user patch browser. Factory A and B are
-read-only. `SAVE` silently overwrites the current user `.syx`; `SAVE AS`,
-`IMPORT` and `EXPORT` use JUCE's native file chooser (kdialog/zenity on Linux
-when available, JUCE's own picker otherwise). User files are the original
-`.syx` format, written with an atomic temp-file + rename.
+read-only. Single-clicking a row loads a patch; the dimmed area outside the
+panel closes the browser. The USER tab is a folder view below the user patch
+directory: imported bank folders first, then loose `.syx` files, with a count on
+each folder, a `BACK` row and a breadcrumb when inside one. `SAVE` silently
+overwrites the current user `.syx`; `SAVE AS`, `IMPORT` and `EXPORT` use JUCE's
+native file chooser (kdialog/zenity on Linux when available, JUCE's own picker
+otherwise). User files are the original `.syx` format, written with an atomic
+temp-file + rename.
+
+`IMPORT` of a single-patch `.syx` loads it as before. Importing a multi-patch
+bank (concatenated single-program frames with extension frames, or raw
+concatenated 256-byte patches) creates `Patches/<bank file stem>/` with
+individual `001 <name>.syx`, `002 ...` files, uses a numbered suffix instead of
+merging into an existing folder, refreshes the browser and loads the first
+patch. A `0x11` multi-program dump is detected and reported as unsupported; it
+is not expanded.
+
+`SHOW RAW PATCH BYTES` in the DEFAULTS panel opens a warning. `CANCEL`, Escape
+or a click outside leaves it off; `I UNDERSTAND - SHOW` writes the setting,
+reveals the fifth RAW BYTES tab and switches to it. Turning the control off
+hides the tab again (returning to ARP / SETTINGS if needed). The 60 bytes remain
+preserved in the patch and saved in the project either way.
 
 The UI uses the bundled Manrope font (SIL OFL).
 
@@ -285,7 +356,7 @@ distributed with permission; see `resources/factory/CREDITS.txt`.
 - `HYB_MULTI` is not used. There is no part B, split, layer or send.
 - The reverb is designed around frame counts; the engine therefore runs at 44.1 kHz and is resampled at other host rates (RESAMPLING). With resampling off, 48 kHz and above are not time-faithful.
 - The input bus is stereo and the engine is mono-in by design: IN SELECT picks the left, the mono sum or the right; there is no separate stereo DSP. The input reaches a block one block late (the reported latency).
-- The custom editor exposes the patch bytes no firmware table names as raw knobs (UNNAMED PATCH BYTES); they are kept for fidelity.
+- The custom editor keeps the patch bytes no firmware table names on a hidden `RAW BYTES` page; they are preserved for fidelity. Showing/editing that page is an explicit global setting with a warning gate.
 
 ## Licensing
 

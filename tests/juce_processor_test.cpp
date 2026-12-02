@@ -1,9 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* JUCE processor smoke test: factory load, render parity, state round-trip. */
+/* JUCE processor tests: settings/appearance, resampling, zoom, the patch
+ * browser, bank import and the raw-bytes gate, plus render parity and the
+ * editor snapshots. */
 #include "juce/PluginProcessor.h"
 
 #include "engine_host.h"
+#include "gui/AppSettings.h"
+#include "gui/BankImport.h"
 #include "gui/InfektEditor.h"
+#include "gui/PatchBrowser.h"
+#include "gui/Theme.h"
+#include "patch/patch.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -12,10 +19,502 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char* what)
+{
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: %s\n", what);
+        ++failures;
+    }
+}
+
+juce::File makeTestRoot()
+{
+    auto root = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                    .getChildFile("infekt-juce-test-"
+                                  + juce::String(juce::Time::currentTimeMillis()));
+    root.deleteRecursively();
+    root.createDirectory();
+    return root;
+}
+
+void resetSettings()
+{
+    infekt::gui::paths::writeSettings({
+        {"uiScale", "auto"},
+        {"chrome", "frameless-cards"},
+        {"colorway", "cobalt"},
+        {"showRawPatchBytes", false},
+        {"resamplerDefault", 3},
+    });
+}
+
+juce::var readJson(const juce::File& file)
+{
+    return juce::JSON::parse(file);
+}
+
+bool jsonBool(const juce::var& root, const juce::String& key, bool fallback)
+{
+    if (auto* object = root.getDynamicObject()) {
+        const auto value = object->getProperty(key);
+        if (value.isBool())
+            return static_cast<bool>(value);
+    }
+    return fallback;
+}
+
+juce::String jsonString(const juce::var& root, const juce::String& key)
+{
+    if (auto* object = root.getDynamicObject())
+        return object->getProperty(key).toString();
+    return {};
+}
+
+void setChoice(infekt::InfektJuceProcessor& processor, const juce::String& id, int index)
+{
+    if (auto* p = processor.parameters().getParameter(id))
+        p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(index)));
+}
+
+int choiceIndex(infekt::InfektJuceProcessor& processor, const juce::String& id)
+{
+    if (auto* p = dynamic_cast<juce::AudioParameterChoice*>(
+            processor.parameters().getParameter(id)))
+        return p->getIndex();
+    return -1;
+}
+
+juce::Button* findButton(juce::Component& root, const juce::String& text)
+{
+    for (int i = 0; i < root.getNumChildComponents(); ++i) {
+        auto* child = root.getChildComponent(i);
+        if (auto* button = dynamic_cast<juce::Button*>(child)) {
+            if (button->getButtonText() == text)
+                return button;
+        }
+        if (auto* found = findButton(*child, text))
+            return found;
+    }
+    return nullptr;
+}
+
+juce::Component* findComponentWithID(juce::Component& root, const juce::String& id)
+{
+    if (root.getComponentID() == id)
+        return &root;
+    for (int i = 0; i < root.getNumChildComponents(); ++i)
+        if (auto* found = findComponentWithID(*root.getChildComponent(i), id))
+            return found;
+    return nullptr;
+}
+
+bool writePatchFile(const juce::File& file, const infekt::Patch& patch,
+                    uint8_t bank = 1, uint8_t program = 0)
+{
+    infekt::ParsedPatch parsed;
+    parsed.patch = patch;
+    parsed.bank = bank;
+    parsed.program = program;
+    parsed.checksumOk = true;
+    parsed.source = "test";
+    const auto bytes = infekt::PatchFile::writeSingle(parsed, true);
+    return infekt::gui::paths::writeFileAtomically(file, bytes.data(), bytes.size());
+}
+
+void testFirstEditorOpenCreatesSettings()
+{
+    const auto file = infekt::gui::paths::settingsFile();
+    file.deleteFile();
+    infekt::InfektJuceProcessor processor;
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        check(editor != nullptr, "first-open editor created");
+        check(file.existsAsFile(), "first editor open creates settings.json");
+    }
+    const auto defaults = infekt::gui::paths::loadAppSettings();
+    check(defaults.chrome == "frameless-cards" && defaults.colorway == "cobalt"
+              && defaults.uiScale == "auto" && defaults.resamplerDefault == 3
+              && !defaults.showRawPatchBytes,
+          "first editor open writes the defaults");
+}
+
+void testSettingsAndAppearance()
+{
+    const auto file = infekt::gui::paths::settingsFile();
+    file.deleteFile();
+
+    const auto missing = infekt::gui::paths::loadAppSettings();
+    check(missing.uiScale == "auto", "missing settings use AUTO");
+    check(missing.chrome == "frameless-cards", "missing settings use frameless-cards");
+    check(missing.colorway == "cobalt", "missing settings use cobalt");
+    check(!missing.showRawPatchBytes, "missing settings hide the raw page");
+    check(missing.resamplerDefault == 3, "missing settings use High resampling");
+
+    check(infekt::gui::paths::ensureSettingsFile(), "first open creates settings.json");
+    check(file.existsAsFile(), "settings.json exists after the first open");
+    const auto created = readJson(file);
+    check(jsonString(created, "chrome") == "frameless-cards", "created chrome key");
+    check(jsonString(created, "colorway") == "cobalt", "created colorway key");
+    check(!jsonBool(created, "showRawPatchBytes", true), "created raw flag");
+    check(jsonString(created, "uiScale") == "auto", "created ui key");
+
+    file.replaceWithText(
+        "{\"uiScale\":\"125\",\"chrome\":\"hairlines\",\"colorway\":\"virus-red\","
+        "\"showRawPatchBytes\":true,\"resamplerDefault\":1,\"custom\":\"keep\"}");
+    check(infekt::gui::paths::writeSettings({{"resamplerDefault", 3}}),
+          "settings read-modify-write");
+    const auto updated = readJson(file);
+    check(jsonString(updated, "custom") == "keep", "unknown settings keys preserved");
+    check(jsonString(updated, "chrome") == "hairlines", "other settings keys preserved");
+    check(jsonString(updated, "uiScale") == "125", "uiScale preserved");
+    const auto changed = infekt::gui::paths::loadAppSettings();
+    check(changed.resamplerDefault == 3, "changed resampler default");
+
+    file.replaceWithText(
+        "{\"uiScale\":\"huge\",\"chrome\":\"bogus\",\"colorway\":\"nope\","
+        "\"showRawPatchBytes\":\"yes\",\"resamplerDefault\":9}");
+    const auto invalid = infekt::gui::paths::loadAppSettings();
+    check(invalid.uiScale == "auto", "invalid uiScale falls back");
+    check(invalid.chrome == "frameless-cards", "invalid chrome falls back");
+    check(invalid.colorway == "cobalt", "invalid colorway falls back");
+    check(!invalid.showRawPatchBytes, "invalid raw flag falls back");
+    check(invalid.resamplerDefault == 3, "invalid resampler falls back");
+    check(file.existsAsFile(), "invalid settings are not overwritten by a read");
+
+    using namespace infekt::gui;
+    const auto quiet = resolveAppearance("quiet-frames", "cobalt");
+    check(quiet.chrome.fill && quiet.chrome.border && quiet.chrome.headerFill
+              && quiet.chrome.headerRule && quiet.chrome.rowSeparators,
+          "quiet-frames chrome flags");
+    const auto cards = resolveAppearance("frameless-cards", "virus-red");
+    check(cards.chrome.fill && !cards.chrome.border && !cards.chrome.headerFill
+              && cards.chrome.headerRule && !cards.chrome.rowSeparators,
+          "frameless-cards chrome flags");
+    check(cards.palette.accent == virusRedPalette().accent, "virus-red palette");
+    check(cards.palette.ledOn == virusRedPalette().ledOn, "virus-red LED role");
+    const auto lines = resolveAppearance("hairlines", "cobalt");
+    check(!lines.chrome.fill && !lines.chrome.border && !lines.chrome.headerFill
+              && lines.chrome.headerRule && !lines.chrome.rowSeparators,
+          "hairlines chrome flags");
+    const auto fallback = resolveAppearance("unknown", "unknown");
+    check(fallback.chrome.fill && !fallback.chrome.border
+              && !fallback.chrome.headerFill,
+          "unknown chrome falls back to cards");
+    check(fallback.palette.accent == cobaltPalette().accent,
+          "unknown colorway falls back to cobalt");
+
+    resetSettings();
+}
+
+void testResamplingDefaultsAndState()
+{
+    infekt::gui::paths::writeSettings({{"resamplerDefault", 0}});
+    {
+        infekt::InfektJuceProcessor seeded;
+        check(choiceIndex(seeded, "resampler") == 0,
+              "new processor seeds resampling from settings");
+    }
+    resetSettings();
+
+    juce::MemoryBlock offState;
+    {
+        infekt::InfektJuceProcessor source;
+        source.prepareToPlay(48000.0, 128);
+        setChoice(source, "resampler", 0);
+        source.getStateInformation(offState);
+    }
+    {
+        infekt::InfektJuceProcessor restored;
+        restored.setStateInformation(offState.getData(), static_cast<int>(offState.getSize()));
+        check(choiceIndex(restored, "resampler") == 0, "state restores Off");
+        restored.prepareToPlay(48000.0, 128);
+        check(restored.engineSampleRate() == 48000.0, "Off runs at the host rate");
+        check(restored.getLatencySamples()
+                  == infekt::EngineHost::latencyFor(48000.0, 0),
+              "Off latency after state restore");
+    }
+
+    juce::MemoryBlock lowState;
+    {
+        infekt::InfektJuceProcessor source;
+        source.prepareToPlay(48000.0, 128);
+        setChoice(source, "resampler", 1);
+        source.getStateInformation(lowState);
+    }
+    {
+        infekt::InfektJuceProcessor restored;
+        restored.setStateInformation(lowState.getData(), static_cast<int>(lowState.getSize()));
+        check(choiceIndex(restored, "resampler") == 1, "state restores Low");
+        restored.prepareToPlay(48000.0, 128);
+        check(restored.engineSampleRate() == 44100.0, "Low runs at 44.1 kHz");
+        check(restored.getLatencySamples()
+                  == infekt::EngineHost::latencyFor(48000.0, 1),
+              "Low latency after state restore");
+    }
+    resetSettings();
+}
+
+void testZoomAndDefaults()
+{
+    juce::File settings = infekt::gui::paths::settingsFile();
+    settings.deleteFile();
+    resetSettings();
+    infekt::gui::paths::writeSettings({{"uiScale", "110"}});
+
+    infekt::InfektJuceProcessor processor;
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        check(editor != nullptr, "editor created for zoom test");
+        check(editor->getWidth() == 1232 && editor->getHeight() == 682,
+              "fresh editor uses saved 110% default");
+        if (auto* infektEditor = dynamic_cast<infekt::gui::InfektEditor*>(editor.get())) {
+            infektEditor->applyScale("125");
+            check(editor->getWidth() == 1400 && editor->getHeight() == 775,
+                  "applyScale applies 125%");
+        }
+    }
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        check(editor->getWidth() == 1400 && editor->getHeight() == 775,
+              "reopened editor keeps the session zoom");
+        setChoice(processor, "resampler", 2);
+        if (auto* save = findButton(*editor, "SAVE DEFAULTS"))
+            save->onClick();
+        else
+            check(false, "SAVE DEFAULTS button found");
+    }
+
+    const auto saved = infekt::gui::paths::loadAppSettings();
+    check(saved.uiScale == "125", "SAVE DEFAULTS writes the zoom");
+    check(saved.resamplerDefault == 2, "SAVE DEFAULTS writes the resampler");
+
+    {
+        infekt::InfektJuceProcessor fresh;
+        std::unique_ptr<juce::AudioProcessorEditor> editor(fresh.createEditor());
+        check(editor->getWidth() == 1400 && editor->getHeight() == 775,
+              "new instance starts from the saved zoom default");
+    }
+    resetSettings();
+}
+
+void testPatchBrowser()
+{
+    using namespace infekt::gui;
+    const auto root = paths::patchesDir();
+    root.deleteRecursively();
+    root.createDirectory();
+
+    const auto bass = root.getChildFile("Bass Station");
+    check(bass.createDirectory(), "browser test folder created");
+    const auto vintage = root.getChildFile("Vintage Leads");
+    check(vintage.createDirectory(), "browser test folder created");
+
+    infekt::InfektJuceProcessor processor;
+    for (int i = 0; i < 3; ++i)
+        check(writePatchFile(vintage.getChildFile(juce::String(i + 1).paddedLeft('0', 3)
+                                                  + " Patch.syx"),
+                             processor.factoryBank().bank(0).slots[static_cast<std::size_t>(i)]),
+              "browser test patch written");
+    check(writePatchFile(root.getChildFile("Loose.syx"),
+                         processor.factoryBank().bank(1).slots[0]),
+          "loose browser patch written");
+
+    PatchBrowser browser(processor);
+    int loads = 0;
+    browser.onPatchLoaded = [&loads] { ++loads; };
+    browser.show();
+    check(browser.isVisible(), "browser shows");
+    if (auto* user = findButton(browser, "USER"))
+        user->onClick();
+    else
+        check(false, "browser USER tab found");
+
+    check(browser.visibleRowCount() == 3, "USER root has two folders and a loose patch");
+    if (browser.visibleRowCount() == 3) {
+        check(browser.rowInfo(0).kind == PatchBrowser::RowKind::folder
+                  && browser.rowInfo(0).label == "Bass Station",
+              "folders sort first");
+        check(browser.rowInfo(1).label == "Vintage Leads"
+                  && browser.rowInfo(1).detail == "3 PATCHES",
+              "folder patch count");
+        check(browser.rowInfo(2).kind == PatchBrowser::RowKind::patch,
+              "loose patch follows the folders");
+    }
+
+    browser.activateRow(1);
+    check(browser.insideUserFolder(), "folder entered");
+    check(browser.breadcrumb() == "USER / VINTAGE LEADS", "folder breadcrumb");
+    check(browser.visibleRowCount() == 4
+              && browser.rowInfo(0).kind == PatchBrowser::RowKind::back,
+          "BACK row inside a folder");
+    browser.activateRow(0);
+    check(!browser.insideUserFolder(), "BACK returns to the USER root");
+
+    browser.rowClicked(2, false, 1);
+    check(loads == 1, "single click loads a patch");
+    check(browser.rowInfo(2).current, "loaded patch row is current");
+    browser.rowClicked(2, false, 2);
+    check(loads == 1, "second click of a double-click does not reload");
+
+    browser.dismissIfClickOutside({0, 0});
+    check(!browser.isVisible(), "outside click hides the browser");
+
+    browser.show();
+    if (auto* user = findButton(browser, "USER"))
+        user->onClick();
+    browser.activateRow(1);
+    check(browser.insideUserFolder(), "folder re-entered for deletion test");
+    vintage.deleteRecursively();
+    browser.refresh();
+    check(!browser.insideUserFolder(), "missing folder resets to the USER root");
+    check(browser.breadcrumb() == "USER", "reset breadcrumb");
+    browser.hide();
+}
+
+void testBankImport()
+{
+    using namespace infekt::gui;
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                          .getChildFile("infekt-bank-test-"
+                                        + juce::String(juce::Time::currentTimeMillis()));
+    root.deleteRecursively();
+    root.createDirectory();
+
+    const auto factoryFile = juce::File(INFEKT_FACTORY_DIR)
+                                 .getChildFile("factory_InfeKt_A_001-128.syx");
+    juce::MemoryBlock data;
+    check(factoryFile.loadFileAsData(data), "factory bank readable for import test");
+    const auto parsed = infekt::PatchFile::parse(
+        static_cast<const uint8_t*>(data.getData()),
+        static_cast<std::size_t>(data.getSize()), "factory");
+    check(parsed.patches.size() == 128, "factory bank parses for import");
+
+    const auto written = writeBankFolder(parsed.patches, root, "Vintage Leads");
+    check(written.ok(), "bank folder written");
+    check(written.folder.getFileName() == "Vintage Leads", "bank folder name");
+    check(written.files.size() == 128, "bank folder file count");
+    check(written.files.front().getFileName() == "001 j0kr waves.syx",
+          "bank file naming");
+
+    bool allMatch = true;
+    bool extensionKept = false;
+    for (std::size_t i = 0; i < written.files.size() && i < parsed.patches.size(); ++i) {
+        juce::MemoryBlock bytes;
+        if (!written.files[i].loadFileAsData(bytes)) {
+            allMatch = false;
+            continue;
+        }
+        const auto reloaded = infekt::PatchFile::parse(
+            static_cast<const uint8_t*>(bytes.getData()),
+            static_cast<std::size_t>(bytes.getSize()), "reload");
+        if (reloaded.patches.size() != 1
+            || !(reloaded.patches.front().patch == parsed.patches[i].patch))
+            allMatch = false;
+        if (i == 0 && reloaded.patches.front().patch.hasExtension)
+            extensionKept = true;
+    }
+    check(allMatch, "split bank reloads with identical patches");
+    check(extensionKept, "split bank keeps a non-default extension");
+
+    const auto collision = writeBankFolder(parsed.patches, root, "Vintage Leads");
+    check(collision.ok() && collision.folder.getFileName() == "Vintage Leads (2)",
+          "bank folder collision uses a suffix");
+    check(parsed.extensionFrames > 0, "factory bank has extension frames");
+
+    const auto singleFile = root.getChildFile("Single.syx");
+    check(writePatchFile(singleFile, parsed.patches.front().patch), "single patch file");
+    const int beforeSingle = root.findChildFiles(juce::File::findDirectories, false, "*").size();
+    const auto single = importPatchFile(singleFile, root);
+    check(single.status == ImportResult::Status::single, "single import stays load-only");
+    check(root.findChildFiles(juce::File::findDirectories, false, "*").size() == beforeSingle,
+          "single import creates no folder");
+
+    std::vector<uint8_t> multi = {0xf0, 0x00, 0x20, 0x33, 0x01, 0x00, 0x11, 0x00, 0x00, 0xf7};
+    const auto multiFile = root.getChildFile("Multi.syx");
+    check(infekt::gui::paths::writeFileAtomically(multiFile, multi.data(), multi.size()),
+          "multi dump file written");
+    const int beforeMulti = root.findChildFiles(juce::File::findDirectories, false, "*").size();
+    const auto multiResult = importPatchFile(multiFile, root);
+    check(multiResult.status == ImportResult::Status::unsupportedMulti,
+          "0x11 multi dump is reported unsupported");
+    check(root.findChildFiles(juce::File::findDirectories, false, "*").size() == beforeMulti,
+          "unsupported multi creates no folder");
+
+    root.deleteRecursively();
+}
+
+void testRawGate()
+{
+    using namespace infekt::gui;
+    resetSettings();
+    infekt::gui::paths::writeSettings({{"showRawPatchBytes", false}});
+
+    infekt::InfektJuceProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    auto* infektEditor = dynamic_cast<InfektEditor*>(editor.get());
+    check(infektEditor != nullptr, "editor created for raw gate");
+    if (!infektEditor)
+        return;
+
+    check(!infektEditor->rawBytesTabVisible(), "raw tab hidden by default");
+    infektEditor->showPage(4);
+    check(infektEditor->currentPage() == 0, "hidden raw page is unreachable");
+    infektEditor->requestShowRawBytes();
+    check(findComponentWithID(*editor, "rawWarningDialog") != nullptr,
+          "raw warning dialog exists");
+
+    const auto snapshotDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("infekt-gui");
+    snapshotDir.createDirectory();
+    {
+        const auto image = editor->createComponentSnapshot(editor->getLocalBounds());
+        auto stream = snapshotDir.getChildFile("infekt_raw_warning.png").createOutputStream();
+        juce::PNGImageFormat png;
+        check(stream && png.writeImageToStream(image, *stream), "raw warning snapshot");
+    }
+
+    infektEditor->cancelShowRawBytes();
+    check(!paths::loadAppSettings().showRawPatchBytes, "cancel leaves the raw setting off");
+    check(!infektEditor->rawBytesTabVisible(), "cancel keeps the raw tab hidden");
+
+    infektEditor->requestShowRawBytes();
+    infektEditor->confirmShowRawBytes();
+    check(paths::loadAppSettings().showRawPatchBytes, "confirm writes the raw setting");
+    check(infektEditor->rawBytesTabVisible(), "confirm reveals the raw tab");
+    check(infektEditor->currentPage() == 4, "confirm switches to the raw page");
+    infektEditor->setShowRawBytes(false);
+    check(!paths::loadAppSettings().showRawPatchBytes, "turning the raw page off writes false");
+    check(!infektEditor->rawBytesTabVisible(), "turning the raw page off hides the tab");
+    check(infektEditor->currentPage() == 3, "turning off leaves the raw page");
+}
+
+} // namespace
 
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+
+    const auto root = makeTestRoot();
+    const auto config = root.getChildFile("config");
+    const auto data = root.getChildFile("data");
+    config.createDirectory();
+    data.createDirectory();
+    infekt::gui::paths::setPathsForTesting(config, data);
+
+    testFirstEditorOpenCreatesSettings();
+    testSettingsAndAppearance();
+    testResamplingDefaultsAndState();
+    testZoomAndDefaults();
+    testPatchBrowser();
+    testBankImport();
+    testRawGate();
+    resetSettings();
 
     infekt::InfektJuceProcessor processor;
     processor.prepareToPlay(44100.0, 128);
@@ -28,10 +527,8 @@ int main()
     const auto& a001 = processor.factoryBank().bank(0).slots[0];
     infekt::Patch current;
     processor.getCurrentPatch(current);
-    if (!(current == a001) || !current.hasExtension) {
-        std::fprintf(stderr, "JUCE A001 did not load exactly\n");
-        return 1;
-    }
+    check(current == a001 && current.hasExtension,
+          "JUCE A001 did not load exactly");
 
     infekt::EngineHost reference;
     reference.prepare(44100.0);
@@ -44,7 +541,7 @@ int main()
     juce::MidiBuffer midi;
     midi.addEvent(juce::MidiMessage::noteOn(1, 60, 100.0f / 127.0f), 0);
 
-    bool ok = true;
+    bool renderOk = true;
     float referenceLeft[128];
     float referenceRight[128];
     for (int block = 0; block < 64; ++block) {
@@ -57,12 +554,13 @@ int main()
         for (int i = 0; i < 128; ++i) {
             if (buffer.getSample(0, i) != referenceLeft[i]
                 || buffer.getSample(1, i) != referenceRight[i]) {
-                if (ok)
+                if (renderOk)
                     std::fprintf(stderr, "JUCE difference at block %d frame %d\n", block, i);
-                ok = false;
+                renderOk = false;
             }
         }
     }
+    check(renderOk, "JUCE render matches the engine reference");
 
     if (auto* reverb = processor.parameters().getParameter("reverbFull"))
         reverb->setValueNotifyingHost(1.0f);
@@ -73,33 +571,17 @@ int main()
     restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
     infekt::Patch restoredPatch;
     restored.getCurrentPatch(restoredPatch);
-    if (!(restoredPatch == a001)) {
-        std::fprintf(stderr, "JUCE state did not restore A001\n");
-        return 1;
-    }
-    if (restored.parameters().getRawParameterValue("reverbFull")->load() < 0.5f) {
-        std::fprintf(stderr, "JUCE state did not restore Reverb Full\n");
-        return 1;
-    }
+    check(restoredPatch == a001, "JUCE state did not restore A001");
+    check(restored.parameters().getRawParameterValue("reverbFull")->load() >= 0.5f,
+          "JUCE state did not restore Reverb Full");
 
     infekt::InfektJuceProcessor second;
     second.prepareToPlay(44100.0, 128);
-    if (!second.loadFactoryPatch(1, 0)) {
-        std::fprintf(stderr, "JUCE second instance failed to load B001\n");
-        return 1;
-    }
+    check(second.loadFactoryPatch(1, 0), "JUCE second instance loads B001");
     infekt::Patch b001;
     second.getCurrentPatch(b001);
-    if (!(b001 == second.factoryBank().bank(1).slots[0])
-        || (b001 == a001)) {
-        std::fprintf(stderr, "JUCE instances share patch state\n");
-        return 1;
-    }
-
-    if (!ok) {
-        std::printf("mismatch\n");
-        return 1;
-    }
+    check(b001 == second.factoryBank().bank(1).slots[0] && b001 != a001,
+          "JUCE instances share patch state");
 
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     if (!editor) {
@@ -121,33 +603,46 @@ int main()
         return format.writeImageToStream(image, *stream);
     };
 
-    if (!snapshot("infekt_gui_100.png", 1120, 620)
-        || !snapshot("infekt_gui_150.png", 1680, 930)
-        || !snapshot("infekt_gui_090.png", 1008, 558)) {
-        std::fprintf(stderr, "JUCE editor snapshot write failed\n");
-        return 1;
-    }
+    check(snapshot("infekt_gui_100.png", 1120, 620), "100% snapshot");
+    check(snapshot("infekt_gui_150.png", 1680, 930), "150% snapshot");
+    check(snapshot("infekt_gui_090.png", 1008, 558), "90% snapshot");
 
     if (auto* infektEditor = dynamic_cast<infekt::gui::InfektEditor*>(editor.get())) {
-        static const char* const kPages[] = {"infekt_page_osc.png", "infekt_page_lfo.png",
-                                             "infekt_page_fx.png", "infekt_page_arp.png"};
+        static const char* const kPages[] = {
+            "infekt_page_osc.png", "infekt_page_lfo.png", "infekt_page_fx.png",
+            "infekt_page_arp.png"
+        };
         for (int page = 0; page < 4; ++page) {
             infektEditor->showPage(page);
-            if (!snapshot(kPages[page], 1120, 620)) {
-                std::fprintf(stderr, "JUCE page %d snapshot failed\n", page);
-                return 1;
-            }
+            check(infektEditor->currentPage() == page, "page selection");
+            check(snapshot(kPages[page], 1120, 620), "page snapshot");
         }
+
+        infektEditor->requestShowRawBytes();
+        infektEditor->confirmShowRawBytes();
+        check(snapshot("infekt_page_raw.png", 1120, 620), "raw page snapshot");
+        infektEditor->setShowRawBytes(false);
         infektEditor->showPage(0);
+
         infektEditor->showPatchBrowser();
-        if (!snapshot("infekt_patches_100.png", 1120, 620)) {
-            std::fprintf(stderr, "JUCE patch browser snapshot failed\n");
-            return 1;
+        check(snapshot("infekt_patches_100.png", 1120, 620), "patch browser snapshot");
+        if (auto* browser = dynamic_cast<infekt::gui::PatchBrowser*>(
+                findComponentWithID(*editor, "patchBrowser"))) {
+            if (auto* user = findButton(*browser, "USER"))
+                user->onClick();
+            check(snapshot("infekt_patches_user.png", 1120, 620),
+                  "USER browser snapshot");
         }
         infektEditor->hidePatchBrowser();
     }
     std::printf("snapshots in %s\n", snapshotDir.getFullPathName().toRawUTF8());
 
-    std::printf("ok\n");
-    return 0;
+    root.deleteRecursively();
+    infekt::gui::paths::clearPathsForTesting();
+
+    if (failures == 0)
+        std::printf("ok\n");
+    else
+        std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
 }

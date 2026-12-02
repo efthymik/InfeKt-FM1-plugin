@@ -67,6 +67,10 @@ public:
     double hostSampleRate() const { return host_.hostRate(); }
     double engineSampleRate() const { return host_.engineRate(); }
 
+    /* UI zoom session memory: 0 unset, 1 AUTO, 2..255 percent. */
+    int editorScaleCode() const { return editorScaleCode_.load(); }
+    void setEditorScaleCode(int code) { editorScaleCode_.store(code); }
+
     juce::AudioProcessorValueTreeState& parameters() { return apvts_; }
 
 private:
@@ -100,6 +104,7 @@ private:
     int8_t sourceSlot_ = -1;
     std::atomic<bool> loadingPatch_{false};
     std::atomic<bool> mirroring_{false};
+    std::atomic<int> editorScaleCode_{0};
 
     static constexpr std::size_t kMaxMidiEvents = 2048;
     std::vector<MidiEvent> midiEvents_;   /* reserved once; the audio thread only fills it */

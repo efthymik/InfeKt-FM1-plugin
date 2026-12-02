@@ -1,9 +1,25 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "AppSettings.h"
 
+#include <cmath>
+#include <optional>
+#include <vector>
+
 namespace infekt::gui::paths {
 
 namespace {
+
+std::optional<juce::File>& configOverride()
+{
+    static std::optional<juce::File> value;
+    return value;
+}
+
+std::optional<juce::File>& dataOverride()
+{
+    static std::optional<juce::File> value;
+    return value;
+}
 
 juce::File home()
 {
@@ -17,10 +33,103 @@ juce::File xdgDir(const char* variable, const juce::String& fallback)
                               : home().getChildFile(fallback);
 }
 
+juce::DynamicObject::Ptr readObject()
+{
+    const auto file = settingsFile();
+    if (!file.existsAsFile())
+        return new juce::DynamicObject();
+
+    const auto parsed = juce::JSON::parse(file);
+    if (auto* object = parsed.getDynamicObject())
+        return object;
+    return new juce::DynamicObject();
+}
+
+bool writeObject(juce::DynamicObject& object)
+{
+    const auto dir = settingsFile().getParentDirectory();
+    if (!dir.createDirectory())
+        return false;
+
+    const auto json = juce::JSON::toString(juce::var(&object), true);
+
+    /* (TemporaryFile writes a fresh file next to the target and renames it
+     * over the target: a leftover from a crash is never appended to) */
+    juce::TemporaryFile temp(settingsFile());
+    {
+        juce::FileOutputStream out(temp.getFile());
+        if (!out.openedOk())
+            return false;
+        out.writeText(json, false, false, "\n");
+        out.flush();
+        if (out.getStatus().failed())
+            return false;
+    }
+    return temp.overwriteTargetFileWithTemporary();
+}
+
+juce::String validScale(const juce::var& value)
+{
+    if (!value.isString())
+        return "auto";
+    const auto text = value.toString().trim();
+    if (text.equalsIgnoreCase("auto"))
+        return "auto";
+    const int percent = text.getIntValue();
+    if (percent >= 90 && percent <= 300 && juce::String(percent) == text)
+        return juce::String(percent);
+    return "auto";
+}
+
+juce::String validChrome(const juce::var& value)
+{
+    if (!value.isString())
+        return "frameless-cards";
+    const auto text = value.toString();
+    if (text == "quiet-frames" || text == "frameless-cards" || text == "hairlines")
+        return text;
+    return "frameless-cards";
+}
+
+juce::String validColorway(const juce::var& value)
+{
+    if (!value.isString())
+        return "cobalt";
+    const auto text = value.toString();
+    if (text == "cobalt" || text == "virus-red")
+        return text;
+    return "cobalt";
+}
+
+bool validRawFlag(const juce::var& value)
+{
+    return value.isBool() && static_cast<bool>(value);
+}
+
+int validResampler(const juce::var& value)
+{
+    if (!value.isInt() && !value.isDouble())
+        return 3;
+    const int mode = static_cast<int>(std::lround(static_cast<double>(value)));
+    return mode >= 0 && mode <= 3 ? mode : 3;
+}
+
+void setDefaults(juce::DynamicObject& object)
+{
+    const AppSettings defaults;
+    object.setProperty("uiScale", defaults.uiScale);
+    object.setProperty("chrome", defaults.chrome);
+    object.setProperty("colorway", defaults.colorway);
+    object.setProperty("showRawPatchBytes", defaults.showRawPatchBytes);
+    object.setProperty("resamplerDefault", defaults.resamplerDefault);
+}
+
 } // namespace
 
 juce::File configDir()
 {
+    if (configOverride())
+        return *configOverride();
 #if JUCE_LINUX || JUCE_BSD
     return xdgDir("XDG_CONFIG_HOME", ".config").getChildFile("InfeKt-FM1");
 #elif JUCE_MAC
@@ -35,6 +144,8 @@ juce::File configDir()
 
 juce::File dataDir()
 {
+    if (dataOverride())
+        return *dataOverride();
 #if JUCE_LINUX || JUCE_BSD
     return xdgDir("XDG_DATA_HOME", ".local/share").getChildFile("InfeKt-FM1");
 #elif JUCE_MAC
@@ -57,42 +168,46 @@ juce::File settingsFile()
     return configDir().getChildFile("settings.json");
 }
 
-juce::String loadScaleMode()
+AppSettings loadAppSettings()
 {
-    const auto file = settingsFile();
-    if (!file.existsAsFile())
-        return "auto";
-
-    const auto parsed = juce::JSON::parse(file);
-    if (auto* object = parsed.getDynamicObject())
-        return object->getProperty("uiScale").toString().isEmpty()
-            ? "auto" : object->getProperty("uiScale").toString();
-    return "auto";
+    AppSettings settings;
+    const auto object = readObject();
+    settings.uiScale = validScale(object->getProperty("uiScale"));
+    settings.chrome = validChrome(object->getProperty("chrome"));
+    settings.colorway = validColorway(object->getProperty("colorway"));
+    settings.showRawPatchBytes = validRawFlag(object->getProperty("showRawPatchBytes"));
+    settings.resamplerDefault = validResampler(object->getProperty("resamplerDefault"));
+    return settings;
 }
 
-void saveScaleMode(const juce::String& mode)
+bool writeSettings(std::initializer_list<std::pair<juce::String, juce::var>> values)
 {
-    const auto dir = configDir();
-    if (!dir.createDirectory())
-        return;
+    const auto file = settingsFile();
+    const bool exists = file.existsAsFile();
+    auto object = readObject();
+    if (!exists)
+        setDefaults(*object);
+    for (const auto& [key, value] : values)
+        object->setProperty(key, value);
+    return writeObject(*object);
+}
 
-    juce::DynamicObject::Ptr object = new juce::DynamicObject();
-    object->setProperty("uiScale", mode);
-    const auto json = juce::JSON::toString(juce::var(object.get()));
+bool saveAppSettings(const AppSettings& settings)
+{
+    return writeSettings({
+        {"uiScale", settings.uiScale},
+        {"chrome", settings.chrome},
+        {"colorway", settings.colorway},
+        {"showRawPatchBytes", settings.showRawPatchBytes},
+        {"resamplerDefault", settings.resamplerDefault},
+    });
+}
 
-    /* (TemporaryFile writes a fresh file next to the target and renames it
-     * over the target: a leftover from a crash is never appended to) */
-    juce::TemporaryFile temp(settingsFile());
-    {
-        juce::FileOutputStream out(temp.getFile());
-        if (!out.openedOk())
-            return;
-        out.writeText(json, false, false, "\n");
-        out.flush();
-        if (out.getStatus().failed())
-            return;
-    }
-    temp.overwriteTargetFileWithTemporary();
+bool ensureSettingsFile()
+{
+    if (settingsFile().existsAsFile())
+        return true;
+    return saveAppSettings(AppSettings{});
 }
 
 bool writeFileAtomically(const juce::File& target, const void* data, std::size_t size)
@@ -125,6 +240,18 @@ juce::String safeFileName(const juce::String& name)
     while (safe.endsWithChar('.'))
         safe = safe.dropLastCharacters(1);
     return safe.isEmpty() ? "Untitled" : safe;
+}
+
+void setPathsForTesting(const juce::File& config, const juce::File& data)
+{
+    configOverride() = config;
+    dataOverride() = data;
+}
+
+void clearPathsForTesting()
+{
+    configOverride().reset();
+    dataOverride().reset();
 }
 
 } // namespace infekt::gui::paths

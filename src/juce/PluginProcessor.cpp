@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "PluginProcessor.h"
 
+#include "AppSettings.h"
 #include "InfektEditor.h"
 #include "init_patch.h"
 #include "param_meta.h"
@@ -132,9 +133,11 @@ InfektJuceProcessor::createLayout()
         ParameterID{"filterSmooth", 1}, "Filter Smooth", false));
     layout.add(std::make_unique<AudioParameterInt>(
         ParameterID{"maxVoices", 1}, "Max Voices", 1, 128, 32));
+    const int resamplerDefault = gui::paths::loadAppSettings().resamplerDefault;
     layout.add(std::make_unique<AudioParameterChoice>(
         ParameterID{"resampler", 1}, "Resampling",
-        StringArray{"Off", "Low", "Medium", "High"}, kResamplerHigh,
+        StringArray{"Off", "Low", "Medium", "High"},
+        juce::jlimit(0, 3, resamplerDefault),
         AudioParameterChoiceAttributes().withAutomatable(false)));
     layout.add(std::make_unique<AudioParameterBool>(
         ParameterID{"bypass", 1}, "Bypass", false));
@@ -484,7 +487,10 @@ void InfektJuceProcessor::setStateInformation(const void* data, int sizeInBytes)
                                                ? 1 : static_cast<int>(state.globals[3]));
     setMaxVoicesParameter(voices);
     host_.setMaxVoices(maxVoicesValue());
-    setIntParameter("resampler", juce::jlimit(0, 3, static_cast<int>(state.globals[4])));
+    const int rs = juce::jlimit(0, 3, static_cast<int>(state.globals[4]));
+    setIntParameter("resampler", rs);
+    host_.setResampling(rs);
+    setLatencySamples(EngineHost::latencyFor(host_.hostRate(), rs));
     setBoolParameter("bypass", state.bypass != 0);
 }
 

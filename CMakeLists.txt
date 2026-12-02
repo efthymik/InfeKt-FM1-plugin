@@ -454,6 +454,8 @@ if(INFEKT_JUCE)
         src/gui/InfektEditor.cpp
         src/gui/InfektEditor.h
         src/gui/InfektLookAndFeel.h
+        src/gui/Theme.cpp
+        src/gui/Theme.h
         src/gui/ui_layout.h
         src/gui/LayoutEngine.cpp
         src/gui/LayoutEngine.h
@@ -465,6 +467,8 @@ if(INFEKT_JUCE)
         src/gui/Panels.h
         src/gui/PatchBrowser.cpp
         src/gui/PatchBrowser.h
+        src/gui/BankImport.cpp
+        src/gui/BankImport.h
         src/gui/AppSettings.cpp
         src/gui/AppSettings.h
     )
@@ -520,6 +524,7 @@ if(INFEKT_JUCE)
         SY_MAX_VOICES=128
         SY_DELAY_FRAMES=32768
         SY_UNI_CAP
+        INFEKT_FACTORY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/factory"
     )
     target_link_libraries(infekt-juce-processor-test PRIVATE
         infekt-fm1-juce

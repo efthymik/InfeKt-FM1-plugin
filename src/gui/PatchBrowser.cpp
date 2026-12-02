@@ -3,28 +3,33 @@
 
 #include "AppSettings.h"
 #include "InfektLookAndFeel.h"
+#include "Theme.h"
 #include "patch/patch.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace infekt::gui {
 
 PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
-    : processor_(processor)
+    : processor_(processor), currentUserFolder_(paths::patchesDir())
 {
+    setComponentID("patchBrowser");
     setInterceptsMouseClicks(true, true);
     setVisible(false);
 
     title_.setText("PATCHES", juce::dontSendNotification);
     title_.setFont(InfektLookAndFeel::font(15.0f, InfektLookAndFeel::bold, 0.08f));
-    title_.setColour(juce::Label::textColourId, juce::Colour(InfektLookAndFeel::text));
+    title_.setColour(juce::Label::textColourId, palette().title);
     addAndMakeVisible(title_);
+
+    crumb_.setFont(InfektLookAndFeel::font(11.5f, InfektLookAndFeel::medium, 0.04f));
+    crumb_.setColour(juce::Label::textColourId, palette().hint);
+    addAndMakeVisible(crumb_);
 
     auto setupTab = [this](juce::TextButton& button, const juce::String& text,
                            int bank) {
         button.setButtonText(text);
-        button.setColour(juce::TextButton::buttonOnColourId,
-                         juce::Colour(InfektLookAndFeel::accent));
         button.onClick = [this, bank] { setBank(bank); };
         addAndMakeVisible(button);
     };
@@ -37,7 +42,7 @@ PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
     close_.onClick = [this] { hide(); };
     addAndMakeVisible(close_);
 
-    search_.setTextToShowWhenEmpty("search patch", juce::Colour(InfektLookAndFeel::text3));
+    search_.setTextToShowWhenEmpty("search patch", palette().hint);
     search_.setFont(InfektLookAndFeel::font(12.5f, InfektLookAndFeel::medium));
     search_.onTextChange = [this] { rebuildFilter(); };
     addAndMakeVisible(search_);
@@ -46,8 +51,8 @@ PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
     list_.setRowHeight(24);
     list_.setMultipleSelectionEnabled(false);
     list_.setOutlineThickness(0);
-    list_.setColour(juce::ListBox::backgroundColourId,
-                    juce::Colour(InfektLookAndFeel::card));
+    list_.setRowSelectedOnMouseDown(false);
+    list_.setColour(juce::ListBox::backgroundColourId, palette().panel);
     addAndMakeVisible(list_);
 
     const auto& factory = processor_.factoryBank();
@@ -55,9 +60,19 @@ PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
         for (int slot = 0; slot < 128; ++slot)
             if (factory.bank(bank).present[static_cast<std::size_t>(slot)]) {
                 const auto& patch = factory.bank(bank).slots[static_cast<std::size_t>(slot)];
-                entries_.push_back({bank, slot, patch.name(), patch, {}});
+                Entry entry;
+                entry.kind = RowKind::patch;
+                entry.bank = bank;
+                entry.slot = slot;
+                entry.name = patch.name();
+                entry.patch = patch;
+                entries_.push_back(std::move(entry));
             }
-    entries_.push_back({2, 0, "Init Saw", {}, {}});
+    Entry init;
+    init.kind = RowKind::patch;
+    init.bank = 2;
+    init.name = "Init Saw";
+    entries_.push_back(std::move(init));
 
     setBank(0);
 }
@@ -79,6 +94,81 @@ void PatchBrowser::refresh()
     processor_.getCurrentPatch(current_);
     scanUserEntries();
     rebuildFilter();
+    list_.repaint();
+}
+
+int PatchBrowser::visibleRowCount() const
+{
+    return static_cast<int>(filtered_.size());
+}
+
+PatchBrowser::RowInfo PatchBrowser::rowInfo(int row) const
+{
+    RowInfo info;
+    if (row < 0 || row >= static_cast<int>(filtered_.size()))
+        return info;
+    const auto& entry = entries_[static_cast<std::size_t>(
+        filtered_[static_cast<std::size_t>(row)])];
+    info.kind = entry.kind;
+    info.label = entryLabel(entry);
+    info.detail = entry.detail;
+    info.current = entry.kind == RowKind::patch && isCurrent(entry);
+    return info;
+}
+
+void PatchBrowser::activateRow(int row)
+{
+    if (row < 0 || row >= static_cast<int>(filtered_.size()))
+        return;
+    const Entry entry = entries_[static_cast<std::size_t>(
+        filtered_[static_cast<std::size_t>(row)])];
+
+    if (entry.kind == RowKind::folder) {
+        currentUserFolder_ = entry.folder;
+        scanUserEntries();
+        rebuildFilter();
+        list_.repaint();
+        return;
+    }
+    if (entry.kind == RowKind::back) {
+        goBack();
+        return;
+    }
+    loadRow(row);
+}
+
+void PatchBrowser::rowClicked(int row, bool rightClick, int clickCount)
+{
+    if (rightClick || clickCount > 1)
+        return;
+    activateRow(row);
+}
+
+void PatchBrowser::dismissIfClickOutside(juce::Point<int> position)
+{
+    if (!panel_.contains(position))
+        hide();
+}
+
+bool PatchBrowser::insideUserFolder() const
+{
+    return bank_ == 3 && currentUserFolder_ != paths::patchesDir();
+}
+
+juce::String PatchBrowser::breadcrumb() const
+{
+    if (bank_ != 3)
+        return {};
+    if (currentUserFolder_ == paths::patchesDir())
+        return "USER";
+    auto relative = currentUserFolder_.getRelativePathFrom(paths::patchesDir());
+    relative = relative.replaceCharacter('\\', '/');
+    return "USER / " + relative.toUpperCase();
+}
+
+juce::String PatchBrowser::userFolderPath() const
+{
+    return currentUserFolder_.getFullPathName();
 }
 
 void PatchBrowser::scanUserEntries()
@@ -87,8 +177,44 @@ void PatchBrowser::scanUserEntries()
                                   [](const Entry& entry) { return entry.bank == 3; }),
                    entries_.end());
 
-    const auto files = paths::patchesDir().findChildFiles(
-        juce::File::findFiles, false, "*.syx");
+    const auto root = paths::patchesDir();
+    if (currentUserFolder_ != root && !currentUserFolder_.isDirectory())
+        currentUserFolder_ = root;
+
+    if (currentUserFolder_ != root) {
+        Entry back;
+        back.kind = RowKind::back;
+        back.bank = 3;
+        back.name = "BACK";
+        back.folder = currentUserFolder_.getParentDirectory();
+        entries_.push_back(std::move(back));
+    }
+
+    std::vector<juce::File> folders;
+    for (const auto& folder : currentUserFolder_.findChildFiles(
+             juce::File::findDirectories, false, "*"))
+        folders.push_back(folder);
+    std::sort(folders.begin(), folders.end(), [](const juce::File& a, const juce::File& b) {
+        return a.getFileName().compareIgnoreCase(b.getFileName()) < 0;
+    });
+    for (const auto& folder : folders) {
+        Entry entry;
+        entry.kind = RowKind::folder;
+        entry.bank = 3;
+        entry.name = folder.getFileName();
+        entry.folder = folder;
+        const int count = folder.findChildFiles(juce::File::findFiles, false, "*.syx").size();
+        entry.detail = juce::String(count) + (count == 1 ? " PATCH" : " PATCHES");
+        entries_.push_back(std::move(entry));
+    }
+
+    std::vector<juce::File> files;
+    for (const auto& file : currentUserFolder_.findChildFiles(
+             juce::File::findFiles, false, "*.syx"))
+        files.push_back(file);
+    std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) {
+        return a.getFileName().compareIgnoreCase(b.getFileName()) < 0;
+    });
     for (const auto& file : files) {
         juce::MemoryBlock data;
         if (!file.loadFileAsData(data))
@@ -97,23 +223,33 @@ void PatchBrowser::scanUserEntries()
             static_cast<const uint8_t*>(data.getData()),
             static_cast<std::size_t>(data.getSize()),
             file.getFileName().toStdString());
-        if (!parsed.patches.empty())
-            entries_.push_back({3, static_cast<int>(entries_.size()),
-                                parsed.patches.front().patch.name(),
-                                parsed.patches.front().patch, file});
+        if (parsed.patches.empty())
+            continue;
+
+        Entry entry;
+        entry.kind = RowKind::patch;
+        entry.bank = 3;
+        entry.patch = parsed.patches.front().patch;
+        entry.file = file;
+        entry.name = currentUserFolder_ == root
+            ? juce::String(entry.patch.name()).trim()
+            : file.getFileNameWithoutExtension();
+        if (entry.name.isEmpty())
+            entry.name = file.getFileNameWithoutExtension();
+        entries_.push_back(std::move(entry));
     }
 }
 
 void PatchBrowser::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colours::black.withAlpha(0.62f));
+    g.fillAll(juce::Colours::black.withAlpha(0.66f));
 
-    g.setColour(juce::Colour(InfektLookAndFeel::card));
+    g.setColour(palette().panel);
     g.fillRoundedRectangle(panel_.toFloat(), 10.0f);
-    g.setColour(juce::Colour(InfektLookAndFeel::line));
+    g.setColour(palette().panelLine);
     g.drawRoundedRectangle(panel_.toFloat().reduced(0.5f), 10.0f, 1.0f);
 
-    g.setColour(juce::Colour(InfektLookAndFeel::accent).withAlpha(0.8f));
+    g.setColour(palette().accent.withAlpha(0.8f));
     g.fillRect(panel_.getX() + 16, panel_.getY() + 44,
                panel_.getWidth() - 32, 1);
 }
@@ -127,7 +263,8 @@ void PatchBrowser::resized()
 
     auto area = panel_.reduced(16);
     auto header = area.removeFromTop(28);
-    title_.setBounds(header.removeFromLeft(180));
+    title_.setBounds(header.removeFromLeft(100));
+    crumb_.setBounds(header.removeFromLeft(400).withTrimmedTop(3));
     close_.setBounds(header.removeFromRight(76).withSizeKeepingCentre(76, 24));
 
     area.removeFromTop(12);
@@ -155,9 +292,16 @@ bool PatchBrowser::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
+void PatchBrowser::mouseDown(const juce::MouseEvent& e)
+{
+    dismissIfClickOutside(e.getPosition());
+}
+
 void PatchBrowser::setBank(int bank)
 {
     bank_ = bank;
+    if (bank == 3)
+        currentUserFolder_ = paths::patchesDir();
     initTab_.setToggleState(bank == 2, juce::dontSendNotification);
     aTab_.setToggleState(bank == 0, juce::dontSendNotification);
     bTab_.setToggleState(bank == 1, juce::dontSendNotification);
@@ -174,15 +318,7 @@ void PatchBrowser::rebuildFilter()
         const auto& entry = entries_[static_cast<std::size_t>(i)];
         if (entry.bank != bank_)
             continue;
-        auto label = entry.name;
-        if (entry.bank == 2)
-            label = "INIT SAW";
-        else if (entry.bank == 3)
-            label = "USER  " + label;
-        else
-            label = (entry.bank == 0 ? "A" : "B")
-                  + juce::String(entry.slot + 1).paddedLeft('0', 3)
-                  + "  " + label;
+        const auto label = entryLabel(entry);
         if (search.isNotEmpty()
             && !label.toLowerCase().contains(search)
             && !entry.name.toLowerCase().contains(search))
@@ -190,9 +326,10 @@ void PatchBrowser::rebuildFilter()
         filtered_.push_back(i);
     }
 
-    selected_ = -1;
     list_.updateContent();
     list_.deselectAllRows();
+    updateBreadcrumb();
+    list_.repaint();
 }
 
 int PatchBrowser::getNumRows()
@@ -206,43 +343,78 @@ void PatchBrowser::paintListBoxItem(int row, juce::Graphics& g, int width,
     if (row < 0 || row >= static_cast<int>(filtered_.size()))
         return;
 
-    const auto& entry = entries_[static_cast<std::size_t>(filtered_[static_cast<std::size_t>(row)])];
-    if (selected || row == selected_) {
-        g.setColour(juce::Colour(InfektLookAndFeel::accent).withAlpha(0.18f));
+    const auto& entry = entries_[static_cast<std::size_t>(
+        filtered_[static_cast<std::size_t>(row)])];
+
+    /* Clear the row first: an old highlight must never survive a rebuild. */
+    g.setColour(palette().panel);
+    g.fillRect(0, 0, width, height);
+    if (selected) {
+        g.setColour(palette().accent.withAlpha(0.18f));
         g.fillRect(0, 0, width, height);
     }
 
-    if (isCurrent(entry)) {
-        g.setColour(juce::Colour(InfektLookAndFeel::accent));
+    int textX = 12;
+    if (entry.kind == RowKind::folder) {
+        g.setColour(palette().accent);
+        g.setFont(InfektLookAndFeel::font(12.0f, InfektLookAndFeel::bold));
+        g.drawText(juce::String::charToString(0x25b8), 8, 4, 12, 16,
+                   juce::Justification::centred, false);
+        textX = 24;
+    } else if (entry.kind == RowKind::back) {
+        g.setColour(palette().hint);
+        g.setFont(InfektLookAndFeel::font(12.0f, InfektLookAndFeel::bold));
+        g.drawText(juce::String::charToString(0x2039), 8, 4, 12, 16,
+                   juce::Justification::centred, false);
+        textX = 24;
+    }
+
+    if (entry.kind == RowKind::patch && isCurrent(entry)) {
+        g.setColour(palette().accent);
         g.fillEllipse(8.0f, (height - 6.0f) * 0.5f, 6.0f, 6.0f);
+        textX = 22;
     }
 
-    juce::String label;
-    if (entry.bank == 2) {
-        label = "INIT SAW";
-    } else if (entry.bank == 3) {
-        label = "USER  " + entry.name;
-    } else {
-        label = (entry.bank == 0 ? "A" : "B")
-              + juce::String(entry.slot + 1).paddedLeft('0', 3)
-              + "  " + entry.name;
+    if (entry.detail.isNotEmpty()) {
+        g.setColour(palette().hint);
+        g.setFont(InfektLookAndFeel::font(10.0f, InfektLookAndFeel::bold, 0.06f));
+        g.drawText(entry.detail, width - 120, 4, 108, 16,
+                   juce::Justification::centredRight, false);
     }
 
-    g.setColour(juce::Colour(selected ? InfektLookAndFeel::text
-                                      : InfektLookAndFeel::text2));
-    g.setFont(InfektLookAndFeel::font(12.5f, InfektLookAndFeel::medium));
-    g.drawText(label, 22, 0, width - 28, height,
+    const bool strong = entry.kind == RowKind::folder;
+    const auto textColour = entry.kind == RowKind::back
+        ? palette().hint
+        : (selected || strong ? palette().title : palette().label);
+    g.setColour(textColour);
+    g.setFont(InfektLookAndFeel::font(12.5f,
+                                      strong ? InfektLookAndFeel::bold
+                                             : InfektLookAndFeel::medium));
+    g.drawText(entryLabel(entry), textX, 0, width - textX - 128, height,
                juce::Justification::centredLeft, true);
 }
 
-void PatchBrowser::listBoxItemDoubleClicked(int row, const juce::MouseEvent&)
+void PatchBrowser::listBoxItemClicked(int row, const juce::MouseEvent& e)
 {
-    loadRow(row);
+    rowClicked(row, e.mods.isPopupMenu(), e.getNumberOfClicks());
 }
 
 void PatchBrowser::returnKeyPressed(int row)
 {
-    loadRow(row);
+    activateRow(row);
+}
+
+void PatchBrowser::goBack()
+{
+    const auto root = paths::patchesDir();
+    if (currentUserFolder_ == root)
+        return;
+    currentUserFolder_ = currentUserFolder_.getParentDirectory();
+    if (currentUserFolder_ == juce::File())
+        currentUserFolder_ = root;
+    scanUserEntries();
+    rebuildFilter();
+    list_.repaint();
 }
 
 void PatchBrowser::loadRow(int row)
@@ -250,7 +422,8 @@ void PatchBrowser::loadRow(int row)
     if (row < 0 || row >= static_cast<int>(filtered_.size()))
         return;
 
-    const auto& entry = entries_[static_cast<std::size_t>(filtered_[static_cast<std::size_t>(row)])];
+    const auto& entry = entries_[static_cast<std::size_t>(
+        filtered_[static_cast<std::size_t>(row)])];
     if (entry.bank == 2) {
         processor_.loadInitPatch();
     } else if (entry.bank == 3) {
@@ -261,8 +434,8 @@ void PatchBrowser::loadRow(int row)
         processor_.loadFactoryPatch(entry.bank, entry.slot);
     }
     processor_.getCurrentPatch(current_);
-    selected_ = row;
     list_.selectRow(row, true, true);
+    list_.repaint();
     if (onPatchLoaded)
         onPatchLoaded();
 }
@@ -276,6 +449,26 @@ bool PatchBrowser::isCurrent(const Entry& entry) const
     const auto& patch = processor_.factoryBank().bank(entry.bank)
                             .slots[static_cast<std::size_t>(entry.slot)];
     return current_ == patch;
+}
+
+juce::String PatchBrowser::entryLabel(const Entry& entry) const
+{
+    if (entry.kind == RowKind::back)
+        return "BACK";
+    if (entry.kind == RowKind::folder)
+        return entry.name;
+    if (entry.bank == 2)
+        return "INIT SAW";
+    if (entry.bank == 3)
+        return entry.name;
+    return (entry.bank == 0 ? "A" : "B")
+         + juce::String(entry.slot + 1).paddedLeft('0', 3)
+         + "  " + entry.name;
+}
+
+void PatchBrowser::updateBreadcrumb()
+{
+    crumb_.setText(breadcrumb(), juce::dontSendNotification);
 }
 
 } // namespace infekt::gui

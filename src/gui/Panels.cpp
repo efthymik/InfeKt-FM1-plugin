@@ -24,7 +24,7 @@ void drawArrow(juce::Graphics& g, float x, float cy, float length)
     p.startNewSubPath(x + length - 3.5f, cy - 3.5f);
     p.lineTo(x + length, cy);
     p.lineTo(x + length - 3.5f, cy + 3.5f);
-    g.setColour(LF::colour(ui::theme::hint));
+    g.setColour(LF::colour(palette().hint));
     g.strokePath(p, juce::PathStrokeType(1.4f));
 }
 
@@ -91,43 +91,53 @@ void SectionPanel::resized()
 void SectionPanel::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    g.setColour(LF::colour(ui::theme::panel));
-    g.fillRoundedRectangle(bounds, 4.0f);
+    const auto& skin = chrome();
+    if (skin.fill) {
+        g.setColour(palette().panel);
+        g.fillRoundedRectangle(bounds, 4.0f);
+    }
 
-    {
+    if (skin.headerFill) {
         /* the header strip, inside the rounded frame */
         juce::Graphics::ScopedSaveState saved(g);
         juce::Path clip;
         clip.addRoundedRectangle(bounds, 4.0f);
         g.reduceClipRegion(clip);
-        g.setColour(LF::colour(ui::theme::panelHead));
+        g.setColour(palette().panelHead);
         g.fillRect(0, 0, getWidth(), m::secHead);
-        g.setColour(LF::colour(ui::theme::panelLine));
+    }
+
+    if (skin.headerRule) {
+        g.setColour(skin.headerFill ? palette().panelLine : palette().sep);
         g.fillRect(0, m::secHead - 1, getWidth(), 1);
     }
 
     g.setColour(juce::Colour(section_.argb));
     g.fillRoundedRectangle(8.0f, 5.0f, 3.0f, 11.0f, 1.0f);
-    g.setColour(LF::colour(ui::theme::title));
+    g.setColour(palette().title);
     g.setFont(LF::font(m::fTitle, LF::bold, 0.08f));
     g.drawText(section_.title, juce::Rectangle<int>(17, 0, getWidth() - 25, m::secHead - 1),
                juce::Justification::centredLeft, false);
     if (section_.hint[0] != '\0') {
-        g.setColour(LF::colour(ui::theme::hint));
+        g.setColour(palette().hint);
         g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
         g.drawText(section_.hint, juce::Rectangle<int>(0, 0, getWidth() - 9, m::secHead - 1),
                    juce::Justification::centredRight, false);
     }
 
     const auto b = body();
-    g.setColour(LF::colour(ui::theme::sep));
-    for (const int y : separators_)
-        g.fillRect(b.getX(), y, b.getWidth(), 1);
+    if (skin.rowSeparators) {
+        g.setColour(palette().sep);
+        for (const int y : separators_)
+            g.fillRect(b.getX(), y, b.getWidth(), 1);
+    }
 
     paintBody(g);
 
-    g.setColour(LF::colour(ui::theme::panelLine));
-    g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 1.0f);
+    if (skin.border) {
+        g.setColour(palette().panelLine);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 1.0f);
+    }
 }
 
 /* ------------------------------------------------------------ MatrixSection */
@@ -187,7 +197,7 @@ void MatrixSection::paintBody(juce::Graphics& g)
     const auto b = body();
     const auto cols = layout::matrixColumns(b);
 
-    g.setColour(LF::colour(ui::theme::hint));
+    g.setColour(LF::colour(palette().hint));
     g.setFont(LF::font(m::fMatrixHead, LF::bold, 0.1f));
     const int headY = b.getY();
     g.drawText("SLOT", cols.x[0], headY, layout::kMatrixSlotW, layout::kMatrixHeadH,
@@ -201,18 +211,18 @@ void MatrixSection::paintBody(juce::Graphics& g)
 
     for (int i = 0; i < 9; ++i) {
         const auto row = layout::matrixRow(b, i);
-        if (i < 8) {
-            g.setColour(LF::colour(ui::theme::sep));
+        if (i < 8 && chrome().rowSeparators) {
+            g.setColour(palette().sep);
             g.fillRect(b.getX(), row.getBottom() - 1, b.getWidth(), 1);
         }
-        g.setColour(LF::colour(ui::theme::label));
+        g.setColour(LF::colour(palette().label));
         g.setFont(LF::font(m::fMatrixSlot, LF::bold));
         g.drawText(ui::kMatrix[i].slot, cols.x[0], row.getY(), layout::kMatrixSlotW, row.getHeight(),
                    juce::Justification::centredLeft, false);
 
         const Slot& slot = slots_[static_cast<std::size_t>(i)];
         if (slot.sharedSource) {
-            g.setColour(LF::colour(ui::theme::hint));
+            g.setColour(LF::colour(palette().hint));
             g.setFont(LF::font(m::fCombo, LF::medium));
             g.drawText("SAME: " + formatValue(slot.ids[0], slot.sharedValue, false),
                        cols.x[1] + 6, row.getY(), cols.sourceWidth - 6, row.getHeight(),
@@ -265,11 +275,11 @@ void ChainSection::paintBody(juce::Graphics& g)
             drawArrow(g, static_cast<float>(r.getX() - layout::kChainArrowW + 4),
                       static_cast<float>(r.getY()) + layout::kChainNodeH * 0.5f, 10.0f);
         const bool live = active(node.activity);
-        g.setColour(LF::colour(ui::theme::well));
+        g.setColour(LF::colour(palette().well));
         g.fillRoundedRectangle(r.toFloat(), 3.0f);
-        g.setColour(LF::colour(live ? ui::theme::accent : ui::theme::wellLine));
+        g.setColour(LF::colour(live ? palette().accent : palette().wellLine));
         g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 3.0f, 1.0f);
-        g.setColour(live ? juce::Colours::white : LF::colour(ui::theme::hint));
+        g.setColour(live ? juce::Colours::white : LF::colour(palette().hint));
         g.setFont(LF::font(m::fChain, LF::bold, 0.04f));
         g.drawText(node.label, r, juce::Justification::centred, false);
     }
@@ -324,7 +334,7 @@ void PatchSection::paintBody(juce::Graphics& g)
 {
     const auto b = body();
     g.setFont(LF::font(m::fInfo, LF::bold, 0.06f));
-    g.setColour(LF::colour(ui::theme::hint));
+    g.setColour(LF::colour(palette().hint));
     g.drawText("NAME", b.getX() + 8, b.getY() + 8, 50, 26, juce::Justification::centredLeft, false);
 
     const juce::String lines[4][2] = {
@@ -335,20 +345,148 @@ void PatchSection::paintBody(juce::Graphics& g)
     };
     for (int i = 0; i < 4; ++i) {
         const int y = b.getY() + 46 + i * 22;
-        g.setColour(LF::colour(ui::theme::hint));
+        g.setColour(LF::colour(palette().hint));
         g.setFont(LF::font(m::fInfo, LF::bold, 0.06f));
         g.drawText(lines[i][0], b.getX() + 8, y, 70, 18, juce::Justification::centredLeft, false);
-        g.setColour(LF::colour(ui::theme::title));
+        g.setColour(LF::colour(palette().title));
         g.setFont(LF::font(m::fInfo, LF::bold));
         g.drawText(lines[i][1], b.getX() + 80, y, b.getWidth() - 88, 18,
                    juce::Justification::centredLeft, true);
     }
 }
 
+/* ------------------------------------------------------------ StateSection */
+
+StateSection::StateSection(ControlContext& context, int section)
+    : SectionPanel(context, section)
+{
+}
+
+void StateSection::paintBody(juce::Graphics& g)
+{
+    const auto b = body();
+    static const char* const kRows[5][2] = {
+        {"PATCH / SHIMMER / ROUTES", "WITH THE PROJECT"},
+        {"RESAMPLING", "PROJECT + DEFAULT"},
+        {"MAX VOICES", "WITH THE PROJECT"},
+        {"UI ZOOM", "GLOBAL + SESSION"},
+        {"RAW PATCH BYTES", "PRESERVED / HIDDEN"},
+    };
+
+    const int col = layout::round(b.getWidth() * 0.60);
+    int y = b.getY() + 4;
+    for (const auto& row : kRows) {
+        g.setColour(palette().hint);
+        g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
+        g.drawText(row[0], b.getX() + 8, y, col - 8, 17,
+                   juce::Justification::centredLeft, false);
+        g.setColour(palette().title);
+        g.setFont(LF::font(m::fHint, LF::bold, 0.03f));
+        g.drawText(row[1], b.getX() + col, y, b.getWidth() - col - 8, 17,
+                   juce::Justification::centredRight, false);
+        y += 19;
+    }
+
+    if (b.getHeight() >= 145) {
+        g.setColour(palette().hint);
+        g.setFont(LF::font(m::fHint, LF::medium, 0.03f));
+        g.drawText("SOUND SETTINGS FOLLOW THE PROJECT; UI PREFERENCES ARE GLOBAL.",
+                   b.getX() + 8, b.getY() + b.getHeight() - 20, b.getWidth() - 16, 16,
+                   juce::Justification::centredLeft, false);
+    }
+}
+
+/* ------------------------------------------------------------ DefaultsSection */
+
+DefaultsSection::DefaultsSection(ControlContext& context, int section,
+                                 SectionActions actions)
+    : SectionPanel(context, section), actions_(std::move(actions))
+{
+    save_.setButtonText("SAVE DEFAULTS");
+    save_.getProperties().set("primary", true);
+    save_.onClick = [this] {
+        if (actions_.saveDefaults)
+            actions_.saveDefaults();
+        status_ = "DEFAULTS SAVED";
+        repaint();
+    };
+    addAndMakeVisible(save_);
+
+    raw_.setButtonText({});
+    raw_.onClick = [this] {
+        if (actions_.setRawVisible)
+            actions_.setRawVisible(raw_.getToggleState());
+    };
+    addAndMakeVisible(raw_);
+    refresh();
+}
+
+void DefaultsSection::refresh()
+{
+    SectionPanel::refresh();
+    if (actions_.rawVisible)
+        raw_.setToggleState(actions_.rawVisible(), juce::dontSendNotification);
+    zoom_ = actions_.zoomText ? actions_.zoomText() : juce::String();
+    resampling_ = actions_.resamplingText ? actions_.resamplingText() : juce::String();
+    repaint();
+}
+
+void DefaultsSection::layoutBody()
+{
+    const auto b = body();
+    save_.setBounds(b.getX() + 4, b.getY() + 10, 140, 26);
+    const int rx = b.getX() + layout::round(b.getWidth() * 0.52);
+    raw_.setBounds(rx, b.getY() + 12, m::ledW, m::ledH);
+}
+
+void DefaultsSection::paintBody(juce::Graphics& g)
+{
+    const auto b = body();
+    const int bx = b.getX(), by = b.getY(), bw = b.getWidth();
+
+    if (status_.isNotEmpty()) {
+        g.setColour(palette().accent);
+        g.setFont(LF::font(m::fInfo, LF::bold, 0.04f));
+        g.drawText(status_, bx + 154, by + 12, 300, 22,
+                   juce::Justification::centredLeft, false);
+    }
+
+    g.setColour(palette().hint);
+    g.setFont(LF::font(m::fInfo, LF::bold, 0.06f));
+    g.drawText("UI ZOOM", bx + 4, by + 46, 70, 18, juce::Justification::centredLeft, false);
+    g.drawText("RESAMPLING", bx + 180, by + 46, 90, 18,
+               juce::Justification::centredLeft, false);
+
+    g.setColour(palette().title);
+    g.setFont(LF::font(m::fInfo, LF::bold));
+    g.drawText(zoom_, bx + 78, by + 46, 80, 18, juce::Justification::centredLeft, false);
+    g.drawText(resampling_, bx + 274, by + 46, 80, 18,
+               juce::Justification::centredLeft, false);
+
+    g.setColour(palette().hint);
+    g.setFont(LF::font(m::fHint, LF::medium, 0.03f));
+    g.drawText("STORES THE CURRENT UI ZOOM AND RESAMPLING FOR NEW INSTANCES.",
+               bx + 4, by + 70, layout::round(bw * 0.52) - 12, 18,
+               juce::Justification::centredLeft, true);
+
+    const int rx = bx + layout::round(bw * 0.52);
+    g.setColour(palette().label);
+    g.setFont(LF::font(m::fInfo, LF::bold, 0.04f));
+    g.drawText("SHOW RAW PATCH BYTES", rx + m::ledW + 10, by + 11, 220, 20,
+               juce::Justification::centredLeft, false);
+    g.setColour(palette().hint);
+    g.setFont(LF::font(m::fHint, LF::medium, 0.03f));
+    g.drawText("PRESERVED IN THE PATCH; THE RAW PAGE IS HIDDEN BY DEFAULT.",
+               rx, by + 46, bw - (rx - bx) - 8, 18, juce::Justification::centredLeft, true);
+    g.drawText("FACTORY PATCHES USE 27 OF THE 60 UNNAMED BYTES.",
+               rx, by + 66, bw - (rx - bx) - 8, 18, juce::Justification::centredLeft, true);
+}
+
 std::unique_ptr<SectionPanel> makeSection(ControlContext& context, int section,
                                           std::function<juce::String()> sourceText,
                                           std::function<juce::String()> patchName,
-                                          std::function<void(const juce::String&)> setPatchName)
+                                          std::function<void(const juce::String&)> setPatchName,
+                                          SectionActions actions)
 {
     switch (ui::kSections[section].kind) {
     case ui::Kind::matrix:
@@ -358,6 +496,10 @@ std::unique_ptr<SectionPanel> makeSection(ControlContext& context, int section,
     case ui::Kind::patch:
         return std::make_unique<PatchSection>(context, section, std::move(sourceText),
                                               std::move(patchName), std::move(setPatchName));
+    case ui::Kind::state:
+        return std::make_unique<StateSection>(context, section);
+    case ui::Kind::defaults:
+        return std::make_unique<DefaultsSection>(context, section, std::move(actions));
     default:
         return std::make_unique<SectionPanel>(context, section);
     }
