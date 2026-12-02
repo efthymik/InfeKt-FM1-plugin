@@ -87,7 +87,7 @@ void ParamControl::paint(juce::Graphics& g)
     const bool lit = hot_ || dragging_;
     const juce::String text = showsValueInLabel() && lit
         ? formatValue(spec_.id, value_, reverb()) : label();
-    g.setColour(LF::colour(lit ? ui::theme::labelHot : ui::theme::label));
+    g.setColour(LF::colour(lit ? palette().labelHot : palette().label));
     g.setFont(LF::font(small_ ? m::fSmallLabel : m::fLabel, LF::bold, 0.02f));
     g.drawText(text, labelArea(), juce::Justification::centred, false);
 }
@@ -202,7 +202,7 @@ void KnobControl::paint(juce::Graphics& g)
 {
     ParamControl::paint(g);
     if (spec_.type == ui::Ctl::knobv) {
-        g.setColour(LF::colour(ui::theme::value));
+        g.setColour(LF::colour(palette().value));
         g.setFont(LF::font(m::fValue, LF::bold));
         g.drawText(formatValue(spec_.id, value_, reverb()),
                    juce::Rectangle<int>(48, 16, getWidth() - 50, 16),
@@ -361,7 +361,7 @@ void AmountControl::resized()
 
 void AmountControl::paint(juce::Graphics& g)
 {
-    g.setColour(LF::colour(ui::theme::title));
+    g.setColour(LF::colour(palette().title));
     g.setFont(LF::font(m::fValue, LF::bold));
     g.drawText(formatValue(spec_.id, value_, reverb()),
                juce::Rectangle<int>(getWidth() - valueWidth_, 0, valueWidth_, getHeight()),

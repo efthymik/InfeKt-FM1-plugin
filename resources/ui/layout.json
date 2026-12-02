@@ -252,29 +252,36 @@
     {
       "name": "ARP / SETTINGS",
       "root": {"dir": "v", "items": [
-        {"w": 2, "dir": "h", "items": [
-          {"px": 640, "dir": "v", "items": [
-            {"w": 1, "section": {"title": "ARPEGGIATOR", "color": "arp", "kind": "rows", "rows": [[
-              {"id": "p129", "l": "MODE", "t": "combo", "w": 84, "n": "ARP MODE"},
-              {"id": "p130", "l": "PATTERN", "n": "ARP PATTERN"},
-              {"id": "p131", "l": "OCTAVES", "t": "knobv", "n": "ARP OCTAVES"},
-              {"id": "p145", "l": "CLOCK", "t": "combo", "w": 76, "n": "ARP CLOCK"},
-              {"id": "p133", "l": "LENGTH", "n": "ARP NOTE LENGTH"},
-              {"id": "p134", "l": "SWING", "n": "ARP SWING"},
-              {"id": "p132", "l": "HOLD", "t": "toggle", "n": "ARP HOLD"},
-              {"id": "p144", "l": "TEMPO", "t": "knobv", "n": "ARP TEMPO"}
-            ]]}},
-            {"w": 1, "section": {"title": "ENGINE", "color": "sys", "kind": "rows", "hint": "SAVED WITH THE PROJECT", "rows": [[
-              {"id": "resampler", "l": "RESAMPLING", "t": "combo", "w": 120, "n": "RESAMPLING (44.1 kHz ENGINE)"},
-              {"id": "reverbFull", "l": "REV FULL", "t": "toggle", "w": 66, "n": "REVERB FULL"},
-              {"id": "oscClean", "l": "OSC CLEAN", "t": "toggle", "w": 72, "n": "OSC CLEAN"},
-              {"id": "filterSmooth", "l": "FLT SMOOTH", "t": "toggle", "w": 78, "n": "FILTER SMOOTH"},
-              {"id": "bypass", "l": "BYPASS", "t": "toggle", "n": "BYPASS"}
-            ]]}}
-          ]},
-          {"w": 1, "section": {"title": "PATCH", "color": "sys", "kind": "patch"}}
+        {"w": 1.15, "dir": "h", "items": [
+          {"px": 640, "section": {"title": "ARPEGGIATOR", "color": "arp", "kind": "rows", "rows": [[
+            {"id": "p129", "l": "MODE", "t": "combo", "w": 84, "n": "ARP MODE"},
+            {"id": "p130", "l": "PATTERN", "n": "ARP PATTERN"},
+            {"id": "p131", "l": "OCTAVES", "t": "knobv", "n": "ARP OCTAVES"},
+            {"id": "p145", "l": "CLOCK", "t": "combo", "w": 76, "n": "ARP CLOCK"},
+            {"id": "p133", "l": "LENGTH", "n": "ARP NOTE LENGTH"},
+            {"id": "p134", "l": "SWING", "n": "ARP SWING"},
+            {"id": "p132", "l": "HOLD", "t": "toggle", "n": "ARP HOLD"},
+            {"id": "p144", "l": "TEMPO", "t": "knobv", "n": "ARP TEMPO"}
+          ]]}},
+          {"w": 1, "section": {"title": "ENGINE", "color": "sys", "kind": "rows", "hint": "SAVED WITH THE PROJECT", "rows": [[
+            {"id": "resampler", "l": "RESAMPLING", "t": "combo", "w": 120, "n": "RESAMPLING (44.1 kHz ENGINE)"},
+            {"id": "reverbFull", "l": "REV FULL", "t": "toggle", "w": 66, "n": "REVERB FULL"},
+            {"id": "oscClean", "l": "OSC CLEAN", "t": "toggle", "w": 72, "n": "OSC CLEAN"},
+            {"id": "filterSmooth", "l": "FLT SMOOTH", "t": "toggle", "w": 78, "n": "FILTER SMOOTH"},
+            {"id": "bypass", "l": "BYPASS", "t": "toggle", "n": "BYPASS"}
+          ]]}}
         ]},
-        {"w": 2, "section": {"title": "UNNAMED PATCH BYTES", "color": "sys", "kind": "grid", "cols": 20, "small": true, "hint": "RAW 0..127, KEPT FOR FIDELITY", "items": "raw"}}
+        {"w": 1.15, "dir": "h", "items": [
+          {"px": 640, "section": {"title": "PATCH", "color": "sys", "kind": "patch"}},
+          {"w": 1, "section": {"title": "PROJECT / GLOBAL", "color": "sys", "hint": "WHAT IS SAVED WHERE", "kind": "state"}}
+        ]},
+        {"w": 0.8, "section": {"title": "DEFAULTS", "color": "sys", "hint": "GLOBAL / EXPLICIT", "kind": "defaults"}}
+      ]}
+    },
+    {
+      "name": "RAW BYTES",
+      "root": {"dir": "v", "items": [
+        {"w": 1, "section": {"title": "RAW PATCH BYTES", "color": "sys", "hint": "PRESERVATION / DEBUG - MOST VALUES DOING NOTHING", "kind": "grid", "small": true, "cols": 15, "items": "raw"}}
       ]}
     }
   ]

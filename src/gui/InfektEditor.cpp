@@ -2,6 +2,7 @@
 #include "InfektEditor.h"
 
 #include "AppSettings.h"
+#include "BankImport.h"
 #include "LayoutEngine.h"
 #include "Panels.h"
 #include "ParamFormat.h"
@@ -40,11 +41,34 @@ Patch initPatch()
     return patch;
 }
 
+float autoScale()
+{
+    auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    const auto area = display ? display->userBounds.toNearestInt()
+                              : juce::Rectangle<int>(0, 0, 1920, 1080);
+    /* the largest step that leaves room for a host's window frame */
+    const float fit = juce::jmin((area.getWidth() - 40.0f) / ui::metrics::canvasW,
+                                 (area.getHeight() - 60.0f) / ui::metrics::canvasH);
+    static constexpr float ladder[] = {0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f};
+    float scale = ladder[0];
+    for (float step : ladder)
+        if (step <= fit)
+            scale = step;
+    return scale;
+}
+
+Appearance editorAppearance()
+{
+    paths::ensureSettingsFile();
+    const auto settings = paths::loadAppSettings();
+    return resolveAppearance(settings.chrome, settings.colorway);
+}
+
 /* Text runs drawn one after another (the logo, the status line). */
 struct Run {
     juce::String text;
     juce::Font font;
-    juce::uint32 colour;
+    juce::Colour colour;
 };
 
 void drawRuns(juce::Graphics& g, const std::vector<Run>& runs, juce::Rectangle<int> area,
@@ -56,7 +80,7 @@ void drawRuns(juce::Graphics& g, const std::vector<Run>& runs, juce::Rectangle<i
     float x = rightAligned ? static_cast<float>(area.getRight()) - total : static_cast<float>(area.getX());
     for (const auto& r : runs) {
         const float w = juce::GlyphArrangement::getStringWidth(r.font, r.text);
-        g.setColour(LF::colour(r.colour));
+        g.setColour(r.colour);
         g.setFont(r.font);
         g.drawText(r.text, juce::Rectangle<float>(x, static_cast<float>(area.getY()), w + 2.0f,
                                                   static_cast<float>(area.getHeight())),
@@ -89,30 +113,30 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto b = getLocalBounds();
-        g.setColour(LF::colour(ui::theme::lcd));
+        g.setColour(palette().lcd);
         g.fillRect(b);
-        g.setColour(LF::colour(ui::theme::lcdLine));
+        g.setColour(palette().lcdLine);
         g.drawRect(b, 1);
 
-        g.setColour(LF::colour(ui::theme::lcdSource));
+        g.setColour(palette().lcdSource);
         g.setFont(LF::font(m::fLcdSource, LF::bold));
         g.drawText(source_, 10, 6, 50, 22, juce::Justification::centredLeft, false);
-        g.setColour(LF::colour(ui::theme::lcdName));
+        g.setColour(palette().lcdName);
         g.setFont(LF::font(m::fLcdName, LF::bold, 0.02f));
         g.drawText(name_, 60, 4, 200, 24, juce::Justification::centredLeft, true);
         if (edited_) {
-            g.setColour(LF::colour(ui::theme::edited));
+            g.setColour(palette().edited);
             g.setFont(LF::font(m::fLcdParam, LF::bold, 0.06f));
             g.drawText("EDITED", 260, 6, 80, 22, juce::Justification::centredRight, false);
         }
 
         const auto line = juce::Rectangle<int>(10, 28, getWidth() - 20, 13);
         if (paramName_.isEmpty()) {
-            drawRuns(g, {{"HOVER OR DRAG A CONTROL", LF::font(m::fLcdParam, LF::medium, 0.02f), ui::theme::lcdParam}},
+            drawRuns(g, {{"HOVER OR DRAG A CONTROL", LF::font(m::fLcdParam, LF::medium, 0.02f), palette().lcdParam}},
                      line, false);
         } else {
-            drawRuns(g, {{paramName_ + "   ", LF::font(m::fLcdParam, LF::medium, 0.02f), ui::theme::lcdParam},
-                         {paramValue_, LF::font(m::fLcdParam, LF::bold, 0.02f), ui::theme::lcdValue}},
+            drawRuns(g, {{paramName_ + "   ", LF::font(m::fLcdParam, LF::medium, 0.02f), palette().lcdParam},
+                         {paramValue_, LF::font(m::fLcdParam, LF::bold, 0.02f), palette().lcdValue}},
                      line, false);
         }
     }
@@ -122,18 +146,130 @@ private:
     bool edited_ = false;
 };
 
+/* The logo's tooltip carries the engine credit that used to sit in the footer. */
+class TooltipArea final : public juce::Component,
+                          public juce::SettableTooltipClient {
+public:
+    TooltipArea()
+    {
+        setTooltip("ENGINE BY J0KERPACK");
+        setInterceptsMouseClicks(true, false);
+    }
+};
+
+/* The raw-bytes warning.  It is a child of the scaled content so it covers the
+ * whole canvas and grows with the editor. */
+class RawWarningDialog final : public juce::Component {
+public:
+    RawWarningDialog()
+    {
+        setComponentID("rawWarningDialog");
+        setWantsKeyboardFocus(true);
+        setInterceptsMouseClicks(true, true);
+        setVisible(false);
+
+        cancel_.setButtonText("CANCEL");
+        cancel_.onClick = [this] {
+            if (onCancel)
+                onCancel();
+        };
+        addAndMakeVisible(cancel_);
+
+        confirm_.setButtonText("I UNDERSTAND - SHOW");
+        confirm_.getProperties().set("primary", true);
+        confirm_.onClick = [this] {
+            if (onConfirm)
+                onConfirm();
+        };
+        addAndMakeVisible(confirm_);
+    }
+
+    std::function<void()> onCancel, onConfirm;
+
+    void showWarning()
+    {
+        setVisible(true);
+        toFront(true);
+        cancel_.grabKeyboardFocus();
+    }
+
+    void hideWarning() { setVisible(false); }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colours::black.withAlpha(0.66f));
+
+        g.setColour(palette().panel);
+        g.fillRoundedRectangle(panel_.toFloat(), 10.0f);
+        g.setColour(palette().panelLine);
+        g.drawRoundedRectangle(panel_.toFloat().reduced(0.5f), 10.0f, 1.0f);
+
+        const int x = panel_.getX() + 24;
+        const int w = panel_.getWidth() - 48;
+        g.setColour(palette().title);
+        g.setFont(LF::font(15.0f, LF::bold, 0.08f));
+        g.drawText("SHOW RAW PATCH BYTES?", x, panel_.getY() + 18, w, 24,
+                   juce::Justification::centredLeft, false);
+
+        g.setColour(palette().hint);
+        g.setFont(LF::font(m::fHint, LF::bold, 0.08f));
+        g.drawText("PRESERVATION / DEBUG", x, panel_.getY() + 46, w, 16,
+                   juce::Justification::centredLeft, false);
+
+        const juce::String body =
+            "These 60 bytes are part of the patch format, but they have no supported controls.\n\n"
+            "Most of them do nothing. Some can change the sound or behave unpredictably, and the "
+            "change is saved with the patch.\n\n"
+            "EDIT AT YOUR OWN RISK. Reload the patch to undo changes.\n\n"
+            "The setting is global. You can turn it off again in the DEFAULTS panel.";
+        g.setColour(palette().label);
+        g.setFont(LF::font(12.5f, LF::medium));
+        g.drawFittedText(body, x, panel_.getY() + 72, w, panel_.getHeight() - 140,
+                         juce::Justification::topLeft, 12);
+    }
+
+    void resized() override
+    {
+        panel_ = juce::Rectangle<int>(660, 330).withCentre(getLocalBounds().getCentre());
+        const int y = panel_.getBottom() - 46;
+        confirm_.setBounds(panel_.getRight() - 24 - 210, y, 210, 26);
+        cancel_.setBounds(panel_.getRight() - 24 - 210 - 8 - 96, y, 96, 26);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (!panel_.contains(e.getPosition()) && onCancel)
+            onCancel();
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey) {
+            if (onCancel)
+                onCancel();
+            return true;
+        }
+        return false;
+    }
+
+private:
+    juce::Rectangle<int> panel_;
+    juce::TextButton cancel_, confirm_;
+};
+
 } // namespace
 
 class InfektEditor::Content final : public juce::Component,
                                     private juce::Timer {
 public:
-    Content(InfektEditor& owner, InfektJuceProcessor& processor)
+    Content(InfektEditor& owner, InfektJuceProcessor& processor, bool rawVisible)
         : owner_(owner),
           processor_(processor),
           context_{processor.parameters(),
                    [this] { return reverb_; },
                    [this](const juce::String& name, const juce::String& value) { lcd_.setParam(name, value); }},
-          browser_(processor)
+          browser_(processor),
+          rawVisible_(rawVisible)
     {
         setOpaque(true);
 
@@ -166,7 +302,8 @@ public:
             scale_.addItem(kScales[i], i + 1);
         scale_.onChange = [this] {
             const auto text = scale_.getText();
-            owner_.applyScale(text == "AUTO" ? juce::String("auto") : text.upToFirstOccurrenceOf("%", false, false));
+            owner_.applyScale(text == "AUTO" ? juce::String("auto")
+                                             : text.upToFirstOccurrenceOf("%", false, false));
         };
         addAndMakeVisible(scale_);
 
@@ -181,13 +318,28 @@ public:
 
         buildPages();
 
+        if (auto* resampler = processor_.parameters().getParameter("resampler")) {
+            resamplerAttachment_ = std::make_unique<juce::ParameterAttachment>(
+                *resampler, [this](float) {
+                    if (defaultsSection_)
+                        defaultsSection_->refresh();
+                });
+            resamplerAttachment_->sendInitialUpdate();
+        }
+
         browser_.onPatchLoaded = [this] {
             updateHeader();
             lcd_.setParam("PATCH LOADED", {});
         };
         browser_.onUserPatchLoaded = [this](const juce::File& file) { currentUserFile_ = file; };
         addChildComponent(browser_);
+        addChildComponent(dialog_);
+        dialog_.onCancel = [this] { cancelShowRawBytes(); };
+        dialog_.onConfirm = [this] { confirmShowRawBytes(); };
 
+        addAndMakeVisible(logoHit_);
+
+        refreshRawTab();
         showPage(0);
         if (modeAttachment_)
             modeAttachment_->sendInitialUpdate();
@@ -198,60 +350,107 @@ public:
 
     void showPatchBrowser() { browser_.show(); }
     void hidePatchBrowser() { browser_.hide(); }
-    void syncScaleCombo() { refreshScaleCombo(); }
+    void syncScaleCombo()
+    {
+        refreshScaleCombo();
+        if (defaultsSection_)
+            defaultsSection_->refresh();
+    }
 
     void showPage(int page)
     {
+        if (page == 4 && !rawVisible_)
+            return;
+        currentPage_ = juce::jlimit(0, ui::kPageCount - 1, page);
         for (int i = 0; i < ui::kPageCount; ++i) {
-            const bool on = i == page;
+            const bool on = i == currentPage_;
             tabs_[static_cast<std::size_t>(i)].setToggleState(on, juce::dontSendNotification);
             pages_[static_cast<std::size_t>(i)]->setVisible(on);
         }
     }
 
+    int currentPage() const { return currentPage_; }
+    bool rawBytesTabVisible() const { return rawVisible_; }
+
+    void requestShowRawBytes()
+    {
+        if (!rawVisible_)
+            dialog_.showWarning();
+    }
+
+    void confirmShowRawBytes()
+    {
+        paths::writeSettings({{"showRawPatchBytes", true}});
+        rawVisible_ = true;
+        dialog_.hideWarning();
+        refreshRawTab();
+        showPage(4);
+        if (defaultsSection_)
+            defaultsSection_->refresh();
+    }
+
+    void cancelShowRawBytes()
+    {
+        paths::writeSettings({{"showRawPatchBytes", false}});
+        dialog_.hideWarning();
+        if (defaultsSection_)
+            defaultsSection_->refresh();
+    }
+
+    void setShowRawBytes(bool enabled)
+    {
+        if (enabled) {
+            requestShowRawBytes();
+            return;
+        }
+        if (!rawVisible_)
+            return;
+        paths::writeSettings({{"showRawPatchBytes", false}});
+        rawVisible_ = false;
+        refreshRawTab();
+        if (currentPage_ == 4)
+            showPage(3);
+        if (defaultsSection_)
+            defaultsSection_->refresh();
+    }
+
     void paint(juce::Graphics& g) override
     {
-        g.fillAll(LF::colour(ui::theme::bg));
+        g.fillAll(palette().bg);
 
         /* the header */
-        g.setColour(LF::colour(ui::theme::header));
+        g.setColour(palette().header);
         g.fillRect(0, 0, m::canvasW, m::headerH);
-        g.setColour(LF::colour(ui::theme::headerLine));
+        g.setColour(palette().headerLine);
         g.fillRect(0, m::headerH - 1, m::canvasW, 1);
         const auto logoFont = LF::font(m::fLogo, LF::bold, 0.03f);
-        drawRuns(g, {{"INFEKT", logoFont, ui::theme::title}, {"-FM1", logoFont, ui::theme::accent}},
+        drawRuns(g, {{"INFEKT", logoFont, palette().title}, {"-FM1", logoFont, palette().accent}},
                  {14, 10, 160, 26}, false);
-        g.setColour(LF::colour(ui::theme::hint));
+        g.setColour(palette().hint);
         g.setFont(LF::font(m::fLogoSub, LF::medium, 0.2f));
         g.drawText("FM SYNTHESIZER", 15, 36, 160, 12, juce::Justification::centredLeft, false);
         g.setFont(LF::font(m::fHint, LF::bold, 0.1f));
-        g.drawText("UI", 1004, 16, 24, 26, juce::Justification::centredRight, false);
+        g.drawText("UI", 1004, 20, 24, 26, juce::Justification::centredRight, false);
+
+        /* the status line above the buttons */
+        const auto plain = LF::font(9.0f, LF::medium, 0.04f);
+        const auto strong = LF::font(9.5f, LF::bold, 0.04f);
+        drawRuns(g, {{"INFEKT-FM1 " + juce::String(kVersion), plain, palette().footerText}},
+                 {584, 3, 112, 12}, false);
+        const auto rate = [](double hz) { return juce::String(hz / 1000.0, 1) + " kHz"; };
+        drawRuns(g, {{"ENGINE ", plain, palette().footerText},
+                     {rate(status_.engine), strong, palette().footerValue},
+                     {"  /  HOST ", plain, palette().footerText},
+                     {rate(status_.host), strong, palette().footerValue},
+                     {"  /  LATENCY ", plain, palette().footerText},
+                     {juce::String(status_.latency), strong, palette().footerValue},
+                     {"  /  VOICES ", plain, palette().footerText},
+                     {juce::String(status_.voices), strong, palette().footerValue}},
+                 {696, 3, 412, 12}, true);
 
         /* the page tabs' strip */
-        g.setColour(LF::colour(ui::theme::headerLine));
+        g.setColour(palette().headerLine);
         g.fillRect(0, m::headerH + m::navH - 1, m::canvasW, 1);
-
-        /* the status line */
-        const int y = m::canvasH - m::footerH;
-        g.setColour(LF::colour(ui::theme::footer));
-        g.fillRect(0, y, m::canvasW, m::footerH);
-        g.setColour(LF::colour(ui::theme::footerLine));
-        g.fillRect(0, y, m::canvasW, 1);
-        const auto plain = LF::font(m::fFooter, LF::medium, 0.06f);
-        const auto strong = LF::font(m::fFooter, LF::bold, 0.06f);
-        const auto rate = [](double hz) { return juce::String(hz / 1000.0, 1) + " kHz"; };
-        drawRuns(g, {{"ENGINE ", plain, ui::theme::footerText},
-                     {rate(status_.engine), strong, ui::theme::footerValue},
-                     {"  /  HOST ", plain, ui::theme::footerText},
-                     {rate(status_.host), strong, ui::theme::footerValue},
-                     {"  /  LATENCY ", plain, ui::theme::footerText},
-                     {juce::String(status_.latency), strong, ui::theme::footerValue},
-                     {"  /  VOICES ", plain, ui::theme::footerText},
-                     {juce::String(status_.voices), strong, ui::theme::footerValue}},
-                 {12, y, 700, m::footerH}, false);
-        drawRuns(g, {{"INFEKT-FM1 " + juce::String(kVersion) + "  /  ENGINE BY J0KERPACK", plain,
-                      ui::theme::footerText}},
-                 {600, y, 508, m::footerH}, true);
     }
 
     void resized() override
@@ -263,10 +462,11 @@ public:
         const std::array<std::pair<juce::TextButton*, int>, 6> buttons = {{
             {&browse_, 72}, {&init_, 50}, {&save_, 54}, {&saveAs_, 72}, {&import_, 66}, {&export_, 66}}};
         for (const auto& [button, width] : buttons) {
-            button->setBounds(x, 16, width, 26);
+            button->setBounds(x, 20, width, 26);
             x += width + 5;
         }
-        scale_.setBounds(1032, 16, 76, 26);
+        scale_.setBounds(1032, 20, 76, 26);
+        logoHit_.setBounds(14, 10, 160, 26);
 
         for (int i = 0; i < ui::kPageCount; ++i)
             tabs_[static_cast<std::size_t>(i)].setBounds(12 + i * (m::tabW + m::tabGap), m::headerH + 4,
@@ -274,6 +474,7 @@ public:
         for (auto& page : pages_)
             page->setBounds(getLocalBounds());
         browser_.setBounds(getLocalBounds());
+        dialog_.setBounds(getLocalBounds());
     }
 
 private:
@@ -293,6 +494,44 @@ private:
         addAndMakeVisible(button);
     }
 
+    void refreshRawTab()
+    {
+        tabs_[4].setVisible(rawVisible_);
+    }
+
+    int resamplerIndex() const
+    {
+        if (auto* p = dynamic_cast<const juce::AudioParameterChoice*>(
+                processor_.parameters().getParameter("resampler")))
+            return p->getIndex();
+        return 3;
+    }
+
+    juce::String resamplerText() const
+    {
+        if (auto* p = dynamic_cast<const juce::AudioParameterChoice*>(
+                processor_.parameters().getParameter("resampler")))
+            return p->getCurrentValueAsText();
+        return "HIGH";
+    }
+
+    juce::String zoomText() const
+    {
+        const auto mode = owner_.scaleMode();
+        return mode == "auto" ? juce::String("AUTO") : mode + "%";
+    }
+
+    void saveDefaults()
+    {
+        const auto mode = owner_.scaleMode();
+        paths::writeSettings({
+            {"uiScale", mode},
+            {"resamplerDefault", resamplerIndex()},
+        });
+        if (defaultsSection_)
+            defaultsSection_->refresh();
+    }
+
     /* Each page: a transparent component over the canvas holding its sections
      * at their layout rectangles. */
     void buildPages()
@@ -301,7 +540,15 @@ private:
         for (int p = 0; p < ui::kPageCount; ++p) {
             auto page = std::make_unique<juce::Component>();
             page->setInterceptsMouseClicks(false, true);
+            page->setComponentID("page" + juce::String(p));
             for (const auto& placed : layout::layoutPage(p, area)) {
+                SectionActions actions;
+                actions.saveDefaults = [this] { saveDefaults(); };
+                actions.setRawVisible = [this](bool on) { setShowRawBytes(on); };
+                actions.rawVisible = [this] { return rawVisible_; };
+                actions.zoomText = [this] { return zoomText(); };
+                actions.resamplingText = [this] { return resamplerText(); };
+
                 auto section = makeSection(
                     context_, placed.index,
                     [this] { return sourceText(); },
@@ -310,11 +557,14 @@ private:
                         processor_.getCurrentPatch(current);
                         return juce::String(current.name());
                     },
-                    [this](const juce::String& name) { setPatchName(name); });
+                    [this](const juce::String& name) { setPatchName(name); },
+                    actions);
                 section->setBounds(placed.bounds);
                 page->addAndMakeVisible(*section);
                 if (auto* patch = dynamic_cast<PatchSection*>(section.get()))
                     patchSections_.push_back(patch);
+                if (auto* defaults = dynamic_cast<DefaultsSection*>(section.get()))
+                    defaultsSection_ = defaults;
                 sections_.push_back(std::move(section));
             }
             addAndMakeVisible(*page);
@@ -404,7 +654,7 @@ private:
             s.voices = static_cast<int>(std::lround(v->load()));
         if (s != status_) {
             status_ = s;
-            repaint(0, m::canvasH - m::footerH, m::canvasW, m::footerH);
+            repaint(584, 3, 524, 12);
         }
     }
 
@@ -412,9 +662,14 @@ private:
     {
         const auto mode = owner_.scaleMode();
         static const char* const kModes[] = {"auto", "90", "100", "110", "125", "150", "200"};
-        for (int i = 0; i < 7; ++i)
-            if (mode.equalsIgnoreCase(kModes[i]))
+        for (int i = 0; i < 7; ++i) {
+            if (mode.equalsIgnoreCase(kModes[i])) {
                 scale_.setSelectedId(i + 1, juce::dontSendNotification);
+                return;
+            }
+        }
+        const int percent = juce::jlimit(90, 300, mode.getIntValue());
+        scale_.setText(juce::String(percent) + "%", juce::dontSendNotification);
     }
 
     void save()
@@ -430,7 +685,10 @@ private:
     {
         Patch current;
         processor_.getCurrentPatch(current);
-        return paths::patchesDir().getChildFile(paths::safeFileName(current.name()) + ".syx");
+        auto folder = paths::patchesDir();
+        if (currentUserFile_.existsAsFile())
+            folder = currentUserFile_.getParentDirectory();
+        return folder.getChildFile(paths::safeFileName(current.name()) + ".syx");
     }
 
     void saveDialog(bool changeSource)
@@ -496,23 +754,38 @@ private:
                 const auto file = chooser.getResult();
                 if (file == juce::File())
                     return;
-                juce::MemoryBlock data;
-                if (!file.loadFileAsData(data)) {
-                    safe->lcd_.setParam("COULD NOT READ", file.getFileName());
-                    return;
-                }
-                const auto parsed = PatchFile::parse(
-                    static_cast<const uint8_t*>(data.getData()),
-                    static_cast<std::size_t>(data.getSize()), file.getFileName().toStdString());
-                if (parsed.patches.empty()) {
+                const auto result = importPatchFile(file, paths::patchesDir());
+                switch (result.status) {
+                case ImportResult::Status::single:
+                    safe->processor_.loadPatch(result.patches.front().patch,
+                                               InfektJuceProcessor::kSourceUser, -1);
+                    safe->currentUserFile_ = file;
+                    safe->updateHeader();
+                    safe->lcd_.setParam("IMPORTED", file.getFileName());
+                    break;
+                case ImportResult::Status::bank:
+                    safe->processor_.loadPatch(result.patches.front().patch,
+                                               InfektJuceProcessor::kSourceUser, -1);
+                    safe->currentUserFile_ = result.files.front();
+                    safe->browser_.refresh();
+                    safe->updateHeader();
+                    safe->lcd_.setParam("IMPORTED BANK",
+                                        result.folder.getFileName() + " / "
+                                            + juce::String(result.patches.size()) + " PATCHES");
+                    break;
+                case ImportResult::Status::unsupportedMulti:
+                    safe->lcd_.setParam("UNSUPPORTED", "MULTI-PROGRAM DUMP");
+                    break;
+                case ImportResult::Status::noPatch:
                     safe->lcd_.setParam("NO PATCH IN", file.getFileName());
-                    return;
+                    break;
+                case ImportResult::Status::error:
+                    safe->lcd_.setParam("IMPORT FAILED", result.error);
+                    break;
+                case ImportResult::Status::none:
+                default:
+                    break;
                 }
-                safe->processor_.loadPatch(parsed.patches.front().patch,
-                                           InfektJuceProcessor::kSourceUser, -1);
-                safe->currentUserFile_ = file;
-                safe->updateHeader();
-                safe->lcd_.setParam("IMPORTED", file.getFileName());
             });
     }
 
@@ -521,6 +794,7 @@ private:
     bool reverb_ = false;
     ControlContext context_;
     std::unique_ptr<juce::ParameterAttachment> modeAttachment_;
+    std::unique_ptr<juce::ParameterAttachment> resamplerAttachment_;
 
     juce::TextButton prev_, next_;
     Lcd lcd_;
@@ -530,15 +804,21 @@ private:
     std::array<std::unique_ptr<juce::Component>, ui::kPageCount> pages_;
     std::vector<std::unique_ptr<SectionPanel>> sections_;
     std::vector<PatchSection*> patchSections_;
+    DefaultsSection* defaultsSection_ = nullptr;
     PatchBrowser browser_;
+    RawWarningDialog dialog_;
+    TooltipArea logoHit_;
     Status status_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::File currentUserFile_;
+    bool rawVisible_ = false;
+    int currentPage_ = 0;
 };
 
 InfektEditor::InfektEditor(InfektJuceProcessor& processor)
-    : AudioProcessorEditor(&processor), processor_(processor)
+    : AudioProcessorEditor(&processor), processor_(processor), lookAndFeel_(editorAppearance())
 {
+    setActiveAppearance(lookAndFeel_.appearance());
     setLookAndFeel(&lookAndFeel_);
     setOpaque(true);
     setResizable(true, true);
@@ -546,9 +826,17 @@ InfektEditor::InfektEditor(InfektJuceProcessor& processor)
         constrainer->setFixedAspectRatio(static_cast<double>(canvasWidth) / canvasHeight);
     setResizeLimits(canvasWidth * 9 / 10, canvasHeight * 9 / 10, canvasWidth * 3, canvasHeight * 3);
 
-    content_ = std::make_unique<Content>(*this, processor_);
+    const auto settings = paths::loadAppSettings();
+    content_ = std::make_unique<Content>(*this, processor_, settings.showRawPatchBytes);
     addAndMakeVisible(*content_);
-    applyScale(paths::loadScaleMode());
+
+    juce::String mode = settings.uiScale;
+    const int code = processor_.editorScaleCode();
+    if (code == 1)
+        mode = "auto";
+    else if (code >= 2)
+        mode = juce::String(code);
+    applyScale(mode);
 }
 
 InfektEditor::~InfektEditor()
@@ -559,7 +847,7 @@ InfektEditor::~InfektEditor()
 
 void InfektEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(LF::colour(ui::theme::bg));
+    g.fillAll(palette().bg);
 }
 
 void InfektEditor::resized()
@@ -570,6 +858,23 @@ void InfektEditor::resized()
                                    static_cast<float>(getHeight()) / canvasHeight);
     content_->setBounds(0, 0, canvasWidth, canvasHeight);
     content_->setTransform(juce::AffineTransform::scale(scale));
+
+    if (applyingScale_)
+        return;
+
+    const bool matchesAuto = scaleMode_ == "auto"
+        && getWidth() == static_cast<int>(std::lround(canvasWidth * autoScale()))
+        && getHeight() == static_cast<int>(std::lround(canvasHeight * autoScale()));
+    if (matchesAuto) {
+        processor_.setEditorScaleCode(1);
+        content_->syncScaleCombo();
+        return;
+    }
+
+    const int percent = juce::jlimit(90, 300, static_cast<int>(std::lround(scale * 100.0f)));
+    scaleMode_ = juce::String(percent);
+    processor_.setEditorScaleCode(percent);
+    content_->syncScaleCombo();
 }
 
 void InfektEditor::showPatchBrowser()
@@ -590,23 +895,46 @@ void InfektEditor::showPage(int page)
         content_->showPage(juce::jlimit(0, ui::kPageCount - 1, page));
 }
 
+int InfektEditor::currentPage() const
+{
+    return content_ ? content_->currentPage() : 0;
+}
+
+bool InfektEditor::rawBytesTabVisible() const
+{
+    return content_ && content_->rawBytesTabVisible();
+}
+
+void InfektEditor::requestShowRawBytes()
+{
+    if (content_)
+        content_->requestShowRawBytes();
+}
+
+void InfektEditor::confirmShowRawBytes()
+{
+    if (content_)
+        content_->confirmShowRawBytes();
+}
+
+void InfektEditor::cancelShowRawBytes()
+{
+    if (content_)
+        content_->cancelShowRawBytes();
+}
+
+void InfektEditor::setShowRawBytes(bool enabled)
+{
+    if (content_)
+        content_->setShowRawBytes(enabled);
+}
+
 void InfektEditor::applyScale(const juce::String& mode)
 {
-    const juce::String previous = scaleMode_;
     float scale = 1.0f;
     if (mode.equalsIgnoreCase("auto")) {
         scaleMode_ = "auto";
-        auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
-        const auto area = display ? display->userBounds.toNearestInt()
-                                  : juce::Rectangle<int>(0, 0, 1920, 1080);
-        /* the largest step that leaves room for a host's window frame */
-        const float fit = juce::jmin((area.getWidth() - 40.0f) / canvasWidth,
-                                     (area.getHeight() - 60.0f) / canvasHeight);
-        static constexpr float ladder[] = {0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f};
-        scale = ladder[0];
-        for (float step : ladder)
-            if (step <= fit)
-                scale = step;
+        scale = autoScale();
     } else {
         const int percent = juce::jlimit(90, 300, static_cast<int>(std::lround(mode.getFloatValue())));
         scaleMode_ = juce::String(percent);
@@ -615,12 +943,13 @@ void InfektEditor::applyScale(const juce::String& mode)
 
     const int width = static_cast<int>(std::lround(canvasWidth * scale));
     const int height = static_cast<int>(std::lround(canvasHeight * scale));
+    applyingScale_ = true;
     if (getWidth() != width || getHeight() != height)
         setSize(width, height);
-
-    if (scaleMode_ != previous)
-        paths::saveScaleMode(scaleMode_);   /* (persist only a real change, not every editor open) */
     resized();
+    applyingScale_ = false;
+
+    processor_.setEditorScaleCode(scaleMode_ == "auto" ? 1 : scaleMode_.getIntValue());
     if (content_)
         content_->syncScaleCombo();
 }

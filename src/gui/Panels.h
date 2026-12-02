@@ -16,6 +16,15 @@
 
 namespace infekt::gui {
 
+/* The DEFAULTS panel's callbacks into the editor/content. */
+struct SectionActions {
+    std::function<void()> saveDefaults;
+    std::function<void(bool)> setRawVisible;
+    std::function<bool()> rawVisible;
+    std::function<juce::String()> zoomText;
+    std::function<juce::String()> resamplingText;
+};
+
 class SectionPanel : public juce::Component {
 public:
     SectionPanel(ControlContext& context, int section);
@@ -88,9 +97,36 @@ private:
     juce::String shownSource_;
 };
 
+/* PROJECT / GLOBAL: static read-only rows. */
+class StateSection final : public SectionPanel {
+public:
+    StateSection(ControlContext& context, int section);
+
+private:
+    void paintBody(juce::Graphics&) override;
+};
+
+/* DEFAULTS: SAVE DEFAULTS, the SHOW RAW gate and the current defaults. */
+class DefaultsSection final : public SectionPanel {
+public:
+    DefaultsSection(ControlContext& context, int section, SectionActions actions);
+
+    void refresh() override;
+
+private:
+    void paintBody(juce::Graphics&) override;
+    void layoutBody() override;
+
+    SectionActions actions_;
+    juce::TextButton save_;
+    juce::ToggleButton raw_;
+    juce::String zoom_, resampling_, status_;
+};
+
 std::unique_ptr<SectionPanel> makeSection(ControlContext& context, int section,
                                           std::function<juce::String()> sourceText,
                                           std::function<juce::String()> patchName,
-                                          std::function<void(const juce::String&)> setPatchName);
+                                          std::function<void(const juce::String&)> setPatchName,
+                                          SectionActions actions = {});
 
 } // namespace infekt::gui

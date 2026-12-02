@@ -8,7 +8,7 @@ namespace infekt::gui::ui {
 
 enum class Ctl : uint8_t { knob, knobv, combo, toggle };
 enum class Ctx : uint8_t { none, reverb, delay };
-enum class Kind : uint8_t { rows, grid, matrix, chain, patch };
+enum class Kind : uint8_t { rows, grid, matrix, chain, patch, state, defaults };
 
 struct Control {
     const char* id;      /* the parameter id (p017: patch byte 17) */
@@ -337,7 +337,9 @@ inline constexpr Section kSections[] = {
     {"ARPEGGIATOR", "arp", 0xffee8a4au, "", Kind::rows, false, false, 0, 23, 1, 172, 0},
     {"ENGINE", "sys", 0xffa3afc0u, "SAVED WITH THE PROJECT", Kind::rows, false, false, 0, 24, 1, 177, 0},
     {"PATCH", "sys", 0xffa3afc0u, "", Kind::patch, false, false, 0, 25, 0, 177, 0},
-    {"UNNAMED PATCH BYTES", "sys", 0xffa3afc0u, "RAW 0..127, KEPT FOR FIDELITY", Kind::grid, false, true, 20, 25, 0, 177, 60},
+    {"PROJECT / GLOBAL", "sys", 0xffa3afc0u, "WHAT IS SAVED WHERE", Kind::state, false, false, 0, 25, 0, 177, 0},
+    {"DEFAULTS", "sys", 0xffa3afc0u, "GLOBAL / EXPLICIT", Kind::defaults, false, false, 0, 25, 0, 177, 0},
+    {"RAW PATCH BYTES", "sys", 0xffa3afc0u, "PRESERVATION / DEBUG - MOST VALUES DOING NOTHING", Kind::grid, false, true, 15, 25, 0, 177, 60},
 };
 
 inline constexpr Node kNodes[] = {
@@ -377,13 +379,16 @@ inline constexpr Node kNodes[] = {
     {0, 0.0, 1.0, -1, 0, 20},
     {0, 0.0, 1.0, -1, 0, 21},
     {0, 0.0, 1.0, -1, 0, 22},
-    {2, 0.0, 1.0, 37, 2, -1},
-    {1, 0.0, 2.0, 39, 2, -1},
-    {0, 0.0, 2.0, -1, 0, 26},
-    {2, 640.0, 0.0, 41, 2, -1},
-    {0, 0.0, 1.0, -1, 0, 25},
-    {0, 0.0, 1.0, -1, 0, 23},
+    {2, 0.0, 1.0, 37, 3, -1},
+    {1, 0.0, 1.15, 40, 2, -1},
+    {1, 0.0, 1.15, 42, 2, -1},
+    {0, 0.0, 0.8, -1, 0, 27},
+    {0, 640.0, 0.0, -1, 0, 23},
     {0, 0.0, 1.0, -1, 0, 24},
+    {0, 640.0, 0.0, -1, 0, 25},
+    {0, 0.0, 1.0, -1, 0, 26},
+    {2, 0.0, 1.0, 45, 1, -1},
+    {0, 0.0, 1.0, -1, 0, 28},
 };
 
 inline constexpr Page kPages[] = {
@@ -391,8 +396,9 @@ inline constexpr Page kPages[] = {
     {"LFO / MATRIX", 13},
     {"EFFECTS", 21},
     {"ARP / SETTINGS", 36},
+    {"RAW BYTES", 44},
 };
-inline constexpr int kPageCount = 4;
+inline constexpr int kPageCount = 5;
 
 inline constexpr MatrixSlot kMatrix[] = {
     {"1", 192, 193, 194, false},
@@ -419,42 +425,43 @@ inline constexpr ChainNode kChain[] = {
 inline constexpr int kChainLines = 3;
 
 namespace theme {
-inline constexpr uint32_t bg = 0xff0d1015u;
-inline constexpr uint32_t header = 0xff171c24u;
-inline constexpr uint32_t headerLine = 0xff303844u;
-inline constexpr uint32_t tab = 0xff1a2029u;
-inline constexpr uint32_t tabLine = 0xff333c49u;
+inline constexpr uint32_t bg = 0xff0b0f14u;
+inline constexpr uint32_t header = 0xff161b23u;
+inline constexpr uint32_t headerLine = 0xff2a323du;
+inline constexpr uint32_t tab = 0xff171d25u;
+inline constexpr uint32_t tabLine = 0xff2b3440u;
 inline constexpr uint32_t tabText = 0xffa0abbau;
-inline constexpr uint32_t tabOn = 0xff262e39u;
-inline constexpr uint32_t tabOnLine = 0xff66748cu;
+inline constexpr uint32_t tabOn = 0xff202833u;
+inline constexpr uint32_t tabOnLine = 0xff5a6a80u;
 inline constexpr uint32_t tabOnText = 0xffffffffu;
-inline constexpr uint32_t footer = 0xff0a0c10u;
-inline constexpr uint32_t footerLine = 0xff262d37u;
+inline constexpr uint32_t footer = 0xff080b0fu;
+inline constexpr uint32_t footerLine = 0xff202832u;
 inline constexpr uint32_t footerText = 0xff929dacu;
 inline constexpr uint32_t footerValue = 0xffd0d7e1u;
-inline constexpr uint32_t panel = 0xff1d232cu;
-inline constexpr uint32_t panelLine = 0xff566173u;
-inline constexpr uint32_t panelHead = 0xff262e39u;
+inline constexpr uint32_t panel = 0xff171d25u;
+inline constexpr uint32_t panelLine = 0xff2f3946u;
+inline constexpr uint32_t panelHead = 0xff222a34u;
 inline constexpr uint32_t title = 0xffeef2f7u;
 inline constexpr uint32_t hint = 0xff9ca7b6u;
-inline constexpr uint32_t sep = 0xff2e3641u;
+inline constexpr uint32_t sep = 0xff242c36u;
 inline constexpr uint32_t label = 0xffcdd4deu;
 inline constexpr uint32_t labelHot = 0xffa5d8fcu;
 inline constexpr uint32_t value = 0xff8fcdfbu;
 inline constexpr uint32_t accent = 0xff4aa8f0u;
 inline constexpr uint32_t track = 0xff0b0e13u;
-inline constexpr uint32_t knob = 0xff3c4654u;
-inline constexpr uint32_t knobRim = 0xff76839au;
+inline constexpr uint32_t knob = 0xff3a4552u;
+inline constexpr uint32_t knobRim = 0xff718096u;
 inline constexpr uint32_t knobRimHot = 0xffb2bdccu;
 inline constexpr uint32_t pointer = 0xffffffffu;
-inline constexpr uint32_t well = 0xff0e1217u;
-inline constexpr uint32_t wellLine = 0xff66748cu;
+inline constexpr uint32_t well = 0xff0c1117u;
+inline constexpr uint32_t wellLine = 0xff55647au;
 inline constexpr uint32_t wellText = 0xff8fcdfbu;
 inline constexpr uint32_t arrow = 0xffa3b0c2u;
 inline constexpr uint32_t led = 0xff29313du;
 inline constexpr uint32_t ledOff = 0xff46505fu;
-inline constexpr uint32_t button = 0xff252d38u;
-inline constexpr uint32_t buttonLine = 0xff66748cu;
+inline constexpr uint32_t ledOn = 0xff4aa8f0u;
+inline constexpr uint32_t button = 0xff222a35u;
+inline constexpr uint32_t buttonLine = 0xff55647au;
 inline constexpr uint32_t buttonText = 0xffd6dce5u;
 inline constexpr uint32_t buttonHot = 0xff8a99b0u;
 inline constexpr uint32_t lcd = 0xff0a0e13u;
@@ -480,7 +487,7 @@ inline constexpr int canvasW = 1120;
 inline constexpr int canvasH = 620;
 inline constexpr int headerH = 58;
 inline constexpr int navH = 34;
-inline constexpr int footerH = 20;
+inline constexpr int footerH = 0;
 inline constexpr int padX = 8;
 inline constexpr int padY = 7;
 inline constexpr int gap = 6;

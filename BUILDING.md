@@ -102,9 +102,16 @@ runs audio through it and renders the editor:
 ./build/infekt-juce-processor-test_artefacts/Release/infekt-juce-processor-test
 ```
 
-It writes PNG snapshots of every editor page, at three scales, plus the patch
-browser to `/tmp/infekt-gui/`. They can be compared with the HTML mockup by
-opening `mockup/index.html` in a browser.
+It uses isolated temporary config/data directories, so the real
+`settings.json` and `Patches` are not touched. Besides render parity and the
+state round-trip, it covers the settings schema/defaults/unknown-key
+preservation, all six chrome/colorway combinations, resampling default seeding
+and Off/Low state restore, UI zoom session memory and `SAVE DEFAULTS`, the patch
+browser's single-click load and USER folder navigation, bank split/import and
+collision naming, and the raw-bytes warning gate. It writes PNG snapshots of
+every editor page (including RAW BYTES), three scales, the raw warning and the
+patch browser to `/tmp/infekt-gui/`. They can be compared with the HTML mockup
+by opening `mockup/index.html` in a browser.
 
 ## 6. Validate the VST3 builds
 
