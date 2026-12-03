@@ -163,19 +163,11 @@ yourself if you want the host to find it.
 - Projects saved by an older build load and play as they did (they come back
   with resampling off).
 
-## 9. Current development caveats
+## 9. Verification status
 
-The last successful full build and test run was on the main implementation
-commit. The later changes have not been verified yet:
-
-- host BPM sync: check the JUCE `AudioPlayHead`, `AudioParameterBoolAttributes`
-  and raw VST3 `ProcessContext` paths;
-- host BPM adds parameter `405` and a sixth project-state global; check
-  `state_extension_test` and legacy-state decoding;
-- Linux export maps: confirm `vst3.map` and `clap.map` leave only the intended
-  entry points;
-- formatted settings writes, user-bank preset stepping, and the latest header/
-  tab/knob visual tweaks.
+The 0.1.0 release tree was built in Release with the default JUCE, VST3 and
+CLAP targets. The raw and JUCE VST3 modules both pass the Steinberg validator
+47/47, and the standalone tests plus the JUCE processor test pass.
 
 HOST BPM is tempo following only. Full host transport/bar-phase sync is not
-planned. See the current `git log` for the latest feature history.
+planned.

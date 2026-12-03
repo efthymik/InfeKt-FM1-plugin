@@ -516,7 +516,7 @@ Each has:
 | Control | Meaning |
 |---|---|
 | RATE | free-running rate, 0.0036 … 91.5 Hz along a curve that is not a straight line — the low end is finely spaced, the top end coarse |
-| CLOCK | if set, the rate comes from the internal clock division instead (see Appendix B). |
+| CLOCK | if set, the rate comes from the clock division instead (see Appendix B). |
 | SHAPE | SINE, TRI, SAW (falling), SQUARE, S&H, S&G, plus a range of extra waves above the named ones |
 | SYMM | skews the shape: on the sine it bends one side into a triangle-ish curve, then into a peaked curve; on the triangle it moves the peak position |
 | ENV | one-shot mode: the LFO runs a single cycle at twice the rate and then holds at zero — an envelope that can modulate anything |
@@ -524,7 +524,7 @@ Each has:
 | KEYFLW | rate follows the keyboard slightly (higher notes → faster) |
 | TRIGGER | key-sync the phase at note-on |
 
-Clock and trigger interact: a clocked LFO without key trigger runs half a cycle against the free-running phase, which is why clocked LFOs lock to the beat rather than to the key.
+Clock and trigger interact: a clocked LFO without key trigger runs half a cycle against the free-running phase, which is why clocked LFOs lock to the beat rather than to the key. The clock tempo is the patch `TEMPO`, or the host tempo when `HOST BPM` is on; the host's tempo is followed, but not its bar position.
 
 **SHAPE** deserves a note: S&H (sample and hold) steps to a new random value each cycle — for stepped random modulation. S&G (sample and glide) ramps between random values — a smooth random wander. The extra waves past S&G are additional shapes from the engine's tables; they are useful for unusual periodic modulation but their exact names are not meaningful.
 
@@ -634,7 +634,7 @@ A few things worth trying:
 | LENGTH | 0 … 127 | gate length relative to the step |
 | SWING | 0 … 127 | swing amount — **stored but not used in this build** |
 | HOLD | on/off | latch: the arp keeps playing after you release |
-| TEMPO | 63 … 190 | internal tempo in BPM |
+| TEMPO | 63 … 190 | internal tempo in BPM when HOST BPM is off |
 
 Details that matter:
 
@@ -644,10 +644,10 @@ Details that matter:
 - **RANDOM** picks any note of the (octave-expanded) sequence each step, so it can repeat.
 - **LENGTH at 127 is legato** — the step runs into the next one.
 - **SWING does nothing.** The parameter is stored in the patch, and the engine never reads it: no swing is implemented anywhere. Program swing with a host-side arpeggiator rather than with this control.
-- The arpeggiator runs on its **own internal clock** (or a MIDI clock if the host sends one). It does not follow host tempo automatically — use TEMPO, or send MIDI clock.
+- The arpeggiator runs on its **internal clock**, with the tempo from the patch's `TEMPO` or from the host when `HOST BPM` is on. It follows tempo only: there is no transport, bar or phase sync.
 - Turns on and off cleanly with notes held: turning the arp off lets the held keys sound as normal notes rather than leaving stuck voices.
 
-> **NOTE** Because the arp has its own clock, changing the host tempo does not change the arp tempo. That is a real difference from a modern plugin arpeggiator, and it is how the instrument works.
+> **NOTE** `HOST BPM` changes the arp tempo, but not its position: steps are not locked to the DAW bar, and turning `HOST BPM` off returns the arp to the patch `TEMPO`.
 
 ---
 
@@ -731,7 +731,7 @@ One slot, chosen by MODE. The delay and the reverb **share the same memory**, so
 
 **SEND** is the wet level, and it also pulls the dry down near the top: dry stays at 1 up to send 96, falls to 0.47 at 112 and to 0 at 127. So SEND 127 is a 100% wet, send-only patch — the standard way to build a reverb-only or delay-only sound.
 
-Clock override: with CLOCK set, TIME is ignored and the delay time (or pre-delay) comes from the note value at the internal tempo. For the reverb, the note value is halved until it fits the room's pre-delay line.
+Clock override: with CLOCK set, TIME is ignored and the delay time (or pre-delay) comes from the note value at the current tempo. For the reverb, the note value is halved until it fits the room's pre-delay line.
 
 > **NOTE — the delay line is only about 0.7 seconds long.** Free TIME tops out near 0.7 s. Clocked values longer than that do not extend it: they are **halved until they fit**. So at a slow tempo, `1 BAR` or `4 BARS` will not give you the note value you asked for — they collapse to the longest value that fits (a half, a quarter, …). If you need long clocked delays, use a faster tempo or accept the halving. The SYNC modes are halved the same way.
 
@@ -1002,10 +1002,10 @@ The Virus column is deliberately coarse: it describes the line's general workflo
 | Envelopes | A/D/S/R with slope | same, with a **bipolar slope** that makes sustain fall or rise |
 | LFOs | three, with direct destinations | same, plus **LFO 3 with a fade-in** and its own pitch destinations |
 | Matrix | a handful of slots with shared sources | **nine destinations from six shared sources** (1, 2A/2B, 3A/B/C, 4, 5, 6) |
-| Arpeggiator | internal clock | same: **internal tempo only**, no automatic host sync |
+| Arpeggiator | internal clock | same: **patch TEMPO or host BPM**, no bar or transport sync |
 | Shimmer | not present | **added**: granular pitch shifting in the reverb feedback loop |
 | Distortion | post-mix | post-mix, plus the per-voice saturation stage |
-| Tempo sync | partial | **none for the arp**; the delay and reverb can sync to the internal clock |
+| Tempo sync | partial | **tempo following only** for the arp, LFOs and clocked FX; no bar-phase sync |
 
 One difference that is not a comparison at all: the engine's reverb counts time in frames, so the whole engine runs at 44.1 kHz and is resampled — **REV FULL** picks full or half rate, and the shimmer and the REV+FB modes force half (section 1).
 
@@ -1348,7 +1348,7 @@ The bytes in the grid are 1, 2, 3, 4, 6, 7, 8, 9, 11–16, 32, 50, 64–66, 92, 
 
 `OFF, 1/64, 1/32, 1/16, 1/8, 1/4, 1/2, 3/64, 3/32, 3/16, 3/8, 1/16 T, 1/8 T, 1/4 T, 1/2 T, 2/3 BAR, 3/4 BAR, 1 BAR, 2 BARS, 4 BARS`
 
-The four triplet values and the bar values are note lengths against the internal tempo, not against the host.
+The four triplet values and the bar values are note lengths against the current tempo (patch `TEMPO`, or the host tempo when `HOST BPM` is on), not against the host's bar grid.
 
 ### Dual-tap ratio modes
 
@@ -1361,7 +1361,7 @@ The four triplet values and the bar values are note lengths against the internal
 
 ### Sync modes (sixteenth-note grid)
 
-Two taps: tap A at A sixteenths and tap B at B sixteenths of the internal tempo (the sixteenth is halved until the time fits the delay memory):
+Two taps: tap A at A sixteenths and tap B at B sixteenths of the current tempo (the sixteenth is halved until the time fits the delay memory):
 
 | Mode | A | B |
 |---|---|---|
