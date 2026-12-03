@@ -1,4 +1,4 @@
-# InfeKt-FM1
+# InfeKt-FM1 plugin
 
 A VST3/CLAP instrument built on the **InfeKt-FM1** synthesizer engine, with a custom JUCE editor.
 
