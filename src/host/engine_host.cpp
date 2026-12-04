@@ -11,6 +11,15 @@ namespace infekt {
 namespace {
 constexpr int kBlock = 128;
 constexpr uint8_t kShimDefaults[8] = {0, 0, 100, 64, 0, 0, 0, 57};
+/* A host must not be able to drive the sinc design into huge/NaN values. */
+constexpr double kMinHostRate = 8000.0;
+constexpr double kMaxHostRate = 768000.0;
+bool usableHostRate(double rate)
+{
+    return std::isfinite(rate) && rate >= kMinHostRate && rate <= kMaxHostRate;
+}
+constexpr double kMinHostBpm = 1.0;
+constexpr double kMaxHostBpm = 1000.0;
 }
 
 EngineHost::EngineHost()
@@ -40,7 +49,7 @@ EngineHost::~EngineHost()
 
 int EngineHost::latencyFor(double hostRate, int resampling)
 {
-    if (hostRate <= 0.0)
+    if (!usableHostRate(hostRate))
         hostRate = kHardwareRate;
     if (resampling <= kResamplerOff || hostRate == kHardwareRate)
         return kBlock;
@@ -64,7 +73,7 @@ void EngineHost::setResampling(int mode)
 
 void EngineHost::prepare(double sampleRate)
 {
-    if (sampleRate <= 0.0)
+    if (!usableHostRate(sampleRate))
         sampleRate = kHardwareRate;
     hostRate_ = sampleRate;
 
@@ -299,7 +308,7 @@ void EngineHost::applyHostTempo()
 
     const bool active = hostTempoActive_.load(std::memory_order_relaxed);
     const double bpm = hostTempo_.load(std::memory_order_relaxed);
-    if (!active || bpm <= 0.0) {
+    if (!active || !std::isfinite(bpm) || bpm < kMinHostBpm || bpm > kMaxHostBpm) {
         if (lastHostTempoActive_) {
             synth_->xclk_on = 0;
             lastHostTempoActive_ = false;

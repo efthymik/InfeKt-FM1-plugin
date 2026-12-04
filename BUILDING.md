@@ -101,7 +101,7 @@ directly:
 
 ```sh
 for t in render state state_extension ab_plugin midi patch factory_render \
-         factory_plugin voices input multi_instance events resampler; do
+         factory_plugin voices input multi_instance events resampler robustness; do
     echo "== infekt_${t}_test"
     ./build/infekt_${t}_test || echo "FAILED: $t"
 done

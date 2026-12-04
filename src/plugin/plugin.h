@@ -89,6 +89,7 @@ private:
     double sampleRate_ = 44100.0;
     int32 maxBlockSize_ = 128;
     bool prepared_ = false;
+    bool lastBypass_ = false;
 };
 
 } // namespace Vst

@@ -5,6 +5,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,10 +21,13 @@ struct BankWriteResult {
     bool ok() const { return folder != juce::File() && error.isEmpty(); }
 };
 
-/* Writes 001 <name>.syx, 002 ... into a unique folder below patchesRoot. */
+/* Writes 001 <name>.syx, 002 ... into a unique folder below patchesRoot.
+ * The optional writer exists for the failure-path test. */
+using BankFileWriter = std::function<bool(const juce::File&, const uint8_t*, std::size_t)>;
 BankWriteResult writeBankFolder(const std::vector<ParsedPatch>& patches,
                                 const juce::File& patchesRoot,
-                                const juce::String& bankName);
+                                const juce::String& bankName,
+                                BankFileWriter writer = {});
 
 struct ImportResult {
     enum class Status { none, single, bank, noPatch, unsupportedMulti, error };

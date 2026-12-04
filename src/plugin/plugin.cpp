@@ -358,6 +358,10 @@ uint32 PLUGIN_API InfektProcessor::getLatencySamples()
 
 uint32 PLUGIN_API InfektProcessor::getTailSamples()
 {
+    uint8_t patch[256];
+    host_.getPatch(patch);
+    if (patch[116] >= 127 || shimmer_[6].load(std::memory_order_relaxed) == 1)
+        return kInfiniteTail;
     const double tail = sampleRate_ > 0.0 ? sampleRate_ * 10.0 : 441000.0;
     return static_cast<uint32>(tail);
 }
@@ -772,7 +776,10 @@ void InfektProcessor::clearBuffers(ProcessData& data) const
             if (out)
                 std::fill(out, out + data.numSamples, 0.0f);
         }
-        data.outputs[b].silenceFlags = 0;
+        const int32 channels = data.outputs[b].numChannels;
+        data.outputs[b].silenceFlags = channels >= 32
+            ? 0xFFFFFFFFu
+            : ((1u << channels) - 1u);
     }
 }
 
@@ -813,8 +820,16 @@ tresult PLUGIN_API InfektProcessor::process(ProcessData& data)
     }
 
     if (bypass_.load(std::memory_order_relaxed)) {
+        if (!lastBypass_) {
+            host_.reset();
+            lastBypass_ = true;
+        }
         clearBuffers(data);
         return kResultOk;
+    }
+    if (lastBypass_) {
+        host_.reset();
+        lastBypass_ = false;
     }
 
     double hostBpm = 0.0;

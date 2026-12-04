@@ -175,14 +175,6 @@ void normalisePanelDestinations(Patch& patch)
     }
 }
 
-bool allSevenBit(const Frame& frame)
-{
-    for (int i = 9; i < 265; ++i)
-        if (frame.bytes[static_cast<std::size_t>(i)] & 0x80)
-            return false;
-    return true;
-}
-
 ParsedPatch makeParsed(const Frame& frame, std::string source)
 {
     ParsedPatch parsed;
@@ -198,7 +190,7 @@ ParsedPatch makeParsed(const Frame& frame, std::string source)
     const bool sumok = sum == frame.bytes[265]
                     || static_cast<uint8_t>((sum + 0x54) & 0x7F) == frame.bytes[265];
     parsed.checksumBad = !sumok;
-    parsed.checksumOk = sumok || allSevenBit(frame);
+    parsed.checksumOk = sumok;
     return parsed;
 }
 

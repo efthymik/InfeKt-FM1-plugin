@@ -76,7 +76,15 @@ bool PatchStateCodec::decode(const uint8_t* data, std::size_t dataSize,
     getBytes(data, at, state.patch.bytes.data(), state.patch.bytes.size());
     getBytes(data, at, state.patch.shim.data(), state.patch.shim.size());
     getBytes(data, at, state.patch.routes.data(), state.patch.routes.size());
-    state.patch.wGlide = data[at++];
+    /* The engine's patch bytes are 7-bit; a hand-edited or corrupt project
+     * state must not feed it values outside that range. */
+    for (auto& byte : state.patch.bytes)
+        byte &= 0x7F;
+    for (auto& value : state.patch.shim)
+        value &= 0x7F;
+    for (auto& route : state.patch.routes)
+        route = route <= 2 ? route : 0;
+    state.patch.wGlide = static_cast<uint8_t>(data[at++] & 0x0F);
     getBytes(data, at, state.globals.data(), stored);
     for (std::size_t i = stored; i < kPatchStateGlobals; ++i)
         state.globals[i] = kPatchStateLegacyGlobals[i];

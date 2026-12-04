@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -552,7 +553,96 @@ void testBankImport()
     check(root.findChildFiles(juce::File::findDirectories, false, "*").size() == beforeMulti,
           "unsupported multi creates no folder");
 
+    /* A failed write must not leave a partial bank behind. */
+    {
+        int writes = 0;
+        const auto failed = writeBankFolder(
+            parsed.patches, root, "Broken Bank",
+            [&writes](const juce::File& file, const uint8_t* bytes, std::size_t size) {
+                if (++writes == 2)
+                    return false;
+                return infekt::gui::paths::writeFileAtomically(file, bytes, size);
+            });
+        check(!failed.ok(), "failed bank write reports an error");
+        check(!root.getChildFile("Broken Bank").exists(),
+              "failed bank leaves no final folder");
+        bool tempLeft = false;
+        for (const auto& dir : root.findChildFiles(juce::File::findDirectories, false, "*"))
+            if (dir.getFileName().startsWith("Broken Bank.tmp"))
+                tempLeft = true;
+        check(!tempLeft, "failed bank leaves no temporary folder");
+    }
+
     root.deleteRecursively();
+}
+
+void testProcessorRobustness()
+{
+    infekt::InfektJuceProcessor processor;
+    processor.prepareToPlay(44100.0, 128);
+    check(processor.loadInitPatch(), "robustness init patch loads");
+
+    /* Decay 127 / FREE shimmer must report an unbounded tail. */
+    if (auto* decay = processor.parameters().getParameter("p116")) {
+        decay->setValueNotifyingHost(1.0f);
+        check(processor.getTailLengthSeconds()
+                  == std::numeric_limits<double>::max(),
+              "held reverb decay reports an unbounded tail");
+        decay->setValueNotifyingHost(0.0f);
+    }
+    if (auto* tail = processor.parameters().getParameter("s6")) {
+        tail->setValueNotifyingHost(tail->convertTo0to1(1.0f));
+        check(processor.getTailLengthSeconds()
+                  == std::numeric_limits<double>::max(),
+              "FREE shimmer reports an unbounded tail");
+        tail->setValueNotifyingHost(tail->convertTo0to1(0.0f));
+    }
+
+    /* A note held across a bypass must not come back after unbypass. */
+    juce::AudioBuffer<float> buffer(2, 128);
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, 100.0f / 127.0f), 0);
+    auto render = [&](int blocks) {
+        double energy = 0.0;
+        for (int b = 0; b < blocks; ++b) {
+            buffer.clear();
+            processor.processBlock(buffer, midi);
+            midi.clear();
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                energy += static_cast<double>(buffer.getSample(0, i)) * buffer.getSample(0, i)
+                        + static_cast<double>(buffer.getSample(1, i)) * buffer.getSample(1, i);
+        }
+        return energy;
+    };
+    /* Energy once the release has had time to finish: a stuck voice stays. */
+    auto renderTail = [&](int blocks) {
+        double last = 0.0;
+        for (int b = 0; b < blocks; ++b) {
+            buffer.clear();
+            processor.processBlock(buffer, midi);
+            midi.clear();
+            last = 0.0;
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                last += static_cast<double>(buffer.getSample(0, i)) * buffer.getSample(0, i)
+                      + static_cast<double>(buffer.getSample(1, i)) * buffer.getSample(1, i);
+        }
+        return last;
+    };
+
+    check(render(4) > 0.0, "note sounds before bypass");
+    if (auto* bypass = processor.parameters().getParameter("bypass")) {
+        bypass->setValueNotifyingHost(1.0f);
+        check(render(1) == 0.0, "bypassed output is silent");
+        bypass->setValueNotifyingHost(0.0f);
+        check(renderTail(32) < 1e-9, "held note is cleared when bypass ends");
+    }
+
+    midi.addEvent(juce::MidiMessage::noteOn(1, 62, 100.0f / 127.0f), 0);
+    check(render(4) > 0.0, "note sounds before host bypass");
+    buffer.clear();
+    juce::MidiBuffer ignored;
+    processor.processBlockBypassed(buffer, ignored);
+    check(renderTail(32) < 1e-9, "held note is cleared when host bypass ends");
 }
 
 void testRawGate()
@@ -620,6 +710,7 @@ int main()
     testPatchBrowser();
     testUserPatchStepping();
     testBankImport();
+    testProcessorRobustness();
     testRawGate();
     resetSettings();
 

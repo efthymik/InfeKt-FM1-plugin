@@ -2893,16 +2893,25 @@ static B2_LATE void fx_take(sy_synth *s, const sy_voice_t *v, const float *m)
  * duties' change since the last block, q1, q2: the pitches over the key (semitones). Spread over the block as a
  * frequency (no step). On the clock osc 1's cycle is whole ticks: its shift is the clock's (P ticks a cycle: s1 P
  * more in the block), osc 2's increment takes back what that adds to it. (Flash: only while a width moves) */
+/* The shift is a 32-bit phase increment. A large pitch (keytrack, semitone, bend,
+ * a matrix/LFO offset) can push the float past INT32_MAX; converting that is
+ * undefined. Saturate instead (the same direction the wrap would have). */
+static SY_LATE int32_t pw_shift_i32(float x)
+{
+    if (!(x > -2147483648.f)) return INT32_MIN;   /* (also NaN) */
+    if (x >= 2147483648.f) return INT32_MAX;
+    return (int32_t)x;
+}
 static SY_LATE void pw_ph(sy_vblk_t *b, float d1, float d2, float q1, float q2)
 {
     const float s1 = -PW_PH_K * d1 * FEXP2(q1 * (1.f / 12.f)), s2 = -PW_PH_K * d2 * FEXP2(q2 * (1.f / 12.f));
     if (b->tk) {
         const float x1 = s1 * b->o1.tkn;   /* (osc 1's shift in ticks) */
         b->tk_r = sy_minf(0.999f, sy_maxf(0.f, b->tk_r + x1 * (0.5f / (float)SY_BLOCK)));
-        b->tk_inc2 += (uint32_t)(int32_t)((s2 * 4294967296.f - x1 * (float)b->tk_inc2) / (2.f * b->tk_r * (float)SY_BLOCK));
+        b->tk_inc2 += (uint32_t)pw_shift_i32((s2 * 4294967296.f - x1 * (float)b->tk_inc2) / (2.f * b->tk_r * (float)SY_BLOCK));
     } else {
-        b->o1.inc += (uint32_t)(int32_t)(s1 * (4294967296.f / (float)SY_BLOCK));
-        b->o2.inc += (uint32_t)(int32_t)(s2 * (4294967296.f / (float)SY_BLOCK));
+        b->o1.inc += (uint32_t)pw_shift_i32(s1 * (4294967296.f / (float)SY_BLOCK));
+        b->o2.inc += (uint32_t)pw_shift_i32(s2 * (4294967296.f / (float)SY_BLOCK));
     }
 }
 #endif

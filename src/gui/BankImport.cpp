@@ -17,7 +17,8 @@ juce::String bankPatchFileName(int index, const std::string& patchName)
 
 BankWriteResult writeBankFolder(const std::vector<ParsedPatch>& patches,
                                 const juce::File& patchesRoot,
-                                const juce::String& bankName)
+                                const juce::String& bankName,
+                                BankFileWriter writer)
 {
     BankWriteResult result;
     if (patches.empty()) {
@@ -28,6 +29,10 @@ BankWriteResult writeBankFolder(const std::vector<ParsedPatch>& patches,
         result.error = "Could not create " + patchesRoot.getFullPathName();
         return result;
     }
+    if (!writer)
+        writer = [](const juce::File& file, const uint8_t* data, std::size_t size) {
+            return paths::writeFileAtomically(file, data, size);
+        };
 
     auto base = paths::safeFileName(bankName);
     if (bankName.trim().isEmpty())
@@ -37,25 +42,37 @@ BankWriteResult writeBankFolder(const std::vector<ParsedPatch>& patches,
     for (int n = 2; folder.exists(); ++n)
         folder = patchesRoot.getChildFile(base + " (" + juce::String(n) + ")");
 
-    if (!folder.createDirectory()) {
+    /* Build in a temporary folder and rename only when every patch is on
+     * disk: a failed import must not leave a partial bank behind. */
+    auto temp = folder.getSiblingFile(folder.getFileName() + ".tmp");
+    for (int n = 2; temp.exists(); ++n)
+        temp = folder.getSiblingFile(folder.getFileName() + ".tmp-" + juce::String(n));
+    if (!temp.createDirectory()) {
+        result.error = "Could not create " + temp.getFullPathName();
+        return result;
+    }
+
+    std::vector<juce::File> files;
+    for (std::size_t i = 0; i < patches.size(); ++i) {
+        const auto name = bankPatchFileName(static_cast<int>(i), patches[i].patch.name());
+        const auto file = temp.getChildFile(name);
+        const auto bytes = PatchFile::writeSingle(patches[i], true);
+        if (!writer(file, bytes.data(), bytes.size())) {
+            temp.deleteRecursively();
+            result.error = "Could not write " + name;
+            return result;
+        }
+        files.push_back(folder.getChildFile(name));
+    }
+
+    if (!temp.moveFileTo(folder)) {
+        temp.deleteRecursively();
         result.error = "Could not create " + folder.getFullPathName();
         return result;
     }
 
-    for (std::size_t i = 0; i < patches.size(); ++i) {
-        const auto file = folder.getChildFile(
-            bankPatchFileName(static_cast<int>(i), patches[i].patch.name()));
-        const auto bytes = PatchFile::writeSingle(patches[i], true);
-        if (!paths::writeFileAtomically(file, bytes.data(), bytes.size())) {
-            result.folder = folder;
-            result.files = {};
-            result.error = "Could not write " + file.getFileName();
-            return result;
-        }
-        result.files.push_back(file);
-    }
-
     result.folder = folder;
+    result.files = std::move(files);
     return result;
 }
 

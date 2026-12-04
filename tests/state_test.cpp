@@ -98,6 +98,45 @@ int main()
     std::printf("a energy %.12g hash %.12g\n", ra.energy, ra.hash);
     std::printf("b energy %.12g hash %.12g\n", rb.energy, rb.hash);
 
+    /* Held reverb decay reports an unbounded tail. */
+    a.setParamNormalized(116, 1.0);
+    if (a.getTailSamples() != kInfiniteTail) {
+        std::fprintf(stderr, "held reverb decay did not report an infinite tail\n");
+        return 1;
+    }
+    a.setParamNormalized(116, 16.0 / 127.0);
+    if (a.getTailSamples() != 441000) {
+        std::fprintf(stderr, "finite reverb decay did not report a 10 s tail\n");
+        return 1;
+    }
+
+    /* Bypassed and unprepared output is marked silent on both channels. */
+    {
+        float left[128], right[128];
+        float* chans[2] = {left, right};
+        AudioBusBuffers out{};
+        out.numChannels = 2;
+        out.channelBuffers32 = chans;
+        ProcessData data{};
+        data.symbolicSampleSize = kSample32;
+        data.numSamples = 128;
+        data.numOutputs = 1;
+        data.outputs = &out;
+
+        a.setParamNormalized(1000, 1.0);
+        if (a.process(data) != kResultOk || data.outputs[0].silenceFlags != 3u) {
+            std::fprintf(stderr, "bypassed output is not marked silent\n");
+            return 1;
+        }
+        a.setParamNormalized(1000, 0.0);
+
+        InfektProcessor unprepared;
+        if (unprepared.process(data) != kResultOk || data.outputs[0].silenceFlags != 3u) {
+            std::fprintf(stderr, "unprepared output is not marked silent\n");
+            return 1;
+        }
+    }
+
     a.setActive(false);
     a.terminate();
     b.setActive(false);

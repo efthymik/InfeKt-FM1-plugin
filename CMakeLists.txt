@@ -114,6 +114,7 @@ target_compile_options(infekt_engine PRIVATE
         -ffp-contract=off
         -fno-fast-math
         -fno-math-errno
+        -fno-strict-aliasing
         -Wno-unused-parameter
         -Wno-unused-function
         -Wno-missing-braces
@@ -374,6 +375,24 @@ target_compile_definitions(infekt_events_test PRIVATE
     SY_UNI_CAP
 )
 target_link_libraries(infekt_events_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_robustness_test tests/robustness_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_robustness_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_robustness_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_robustness_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_robustness_test PRIVATE infekt_patch infekt_engine)
 
 add_executable(infekt_resampler_test tests/resampler_test.cpp
     src/host/engine_host.cpp)
