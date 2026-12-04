@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -110,6 +111,15 @@ int main()
         return 1;
     }
 
+    /* Non-finite host parameter values and a null text buffer are handled. */
+    a.setParamNormalized(40, std::numeric_limits<double>::quiet_NaN());
+    a.setParamNormalized(40, std::numeric_limits<double>::infinity());
+    if (a.getParamStringByValue(40, 0.5, nullptr) != kResultFalse) {
+        std::fprintf(stderr, "null parameter string was not rejected\n");
+        return 1;
+    }
+    a.setParamNormalized(40, 100.0 / 127.0);
+
     /* Bypassed and unprepared output is marked silent on both channels. */
     {
         float left[128], right[128];
@@ -133,6 +143,39 @@ int main()
         InfektProcessor unprepared;
         if (unprepared.process(data) != kResultOk || data.outputs[0].silenceFlags != 3u) {
             std::fprintf(stderr, "unprepared output is not marked silent\n");
+            return 1;
+        }
+
+        /* A host that hands null buffers must not crash the plugin. */
+        AudioBusBuffers nullOut{};
+        nullOut.numChannels = 2;
+        nullOut.channelBuffers32 = nullptr;
+        ProcessData nullData{};
+        nullData.symbolicSampleSize = kSample32;
+        nullData.numSamples = 128;
+        nullData.numOutputs = 1;
+        nullData.outputs = &nullOut;
+        if (a.process(nullData) != kResultOk) {
+            std::fprintf(stderr, "null output buffers failed\n");
+            return 1;
+        }
+
+        AudioBusBuffers nullIn{};
+        nullIn.numChannels = 2;
+        nullIn.channelBuffers32 = nullptr;
+        nullData.outputs = &out;
+        nullData.numInputs = 1;
+        nullData.inputs = &nullIn;
+        if (a.process(nullData) != kResultOk) {
+            std::fprintf(stderr, "null input buffers failed\n");
+            return 1;
+        }
+
+        nullData.inputs = nullptr;
+        nullData.numInputs = 0;
+        nullData.outputs = nullptr;
+        if (a.process(nullData) != kResultOk) {
+            std::fprintf(stderr, "null output bus failed\n");
             return 1;
         }
     }
