@@ -76,6 +76,8 @@ public:
      * without the MIDI clock transport.  Any thread; process() applies it. */
     void setHostTempo(double bpm, bool active);
 
+    /* Any thread: queued for the audio thread (the engine's MIDI queue itself
+     * is not thread-safe). */
     void midi(uint8_t status, uint8_t d1, uint8_t d2);
 
     /* Counts the controller messages process() wrote into the patch bytes (a
@@ -96,6 +98,7 @@ private:
                           int frames, const MidiEvent* events, int eventCount, bool input);
     void collectInput(float l, float r);
     void handleEvent(const MidiEvent& e);
+    void drainExternalMidi();
     void applyPendingPatch();
     void applyPendingParams();
     void applyPendingSwitches();
@@ -127,6 +130,11 @@ private:
     std::atomic<double> hostTempo_{0.0};
     std::atomic<bool> hostTempoActive_{false};
     bool lastHostTempoActive_ = false;
+
+    static constexpr uint32_t kExternalMidiCapacity = 1024;
+    std::array<MidiEvent, kExternalMidiCapacity> externalMidi_{};
+    std::atomic<uint32_t> externalMidiWrite_{0};
+    std::atomic<uint32_t> externalMidiRead_{0};
 
     /* rates and resampling */
     double hostRate_ = kHardwareRate;

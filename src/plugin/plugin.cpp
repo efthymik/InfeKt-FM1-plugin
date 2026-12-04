@@ -43,8 +43,10 @@ inline int clampInt(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : 
 
 inline int normToMax(ParamValue v, int max)
 {
-    if (max <= 0)
+    if (max <= 0 || !(v > 0.0))   /* (also NaN) */
         return 0;
+    if (v >= 1.0)
+        return max;
     return clampInt(static_cast<int>(std::lround(v * max)), 0, max);
 }
 
@@ -517,6 +519,8 @@ tresult PLUGIN_API InfektProcessor::setParamNormalized(ParamID tag, ParamValue v
 tresult PLUGIN_API InfektProcessor::getParamStringByValue(ParamID tag, ParamValue valueNormalized,
                                                            String128 string)
 {
+    if (!string)
+        return kResultFalse;
     if (tag >= 0 && tag < 256) {
         const int v = normTo127(valueNormalized);
         formatPatchValue(static_cast<int>(tag), v, string);
@@ -770,14 +774,18 @@ void InfektProcessor::gatherEvents(IEventList* list, infekt::MidiEvent* out, int
 
 void InfektProcessor::clearBuffers(ProcessData& data) const
 {
+    if (!data.outputs)
+        return;
     for (int32 b = 0; b < data.numOutputs; ++b) {
-        for (int32 c = 0; c < data.outputs[b].numChannels; ++c) {
-            float* out = data.outputs[b].channelBuffers32[c];
-            if (out)
-                std::fill(out, out + data.numSamples, 0.0f);
-        }
-        const int32 channels = data.outputs[b].numChannels;
-        data.outputs[b].silenceFlags = channels >= 32
+        auto& bus = data.outputs[b];
+        if (bus.channelBuffers32)
+            for (int32 c = 0; c < bus.numChannels; ++c) {
+                float* out = bus.channelBuffers32[c];
+                if (out)
+                    std::fill(out, out + data.numSamples, 0.0f);
+            }
+        const int32 channels = bus.numChannels;
+        bus.silenceFlags = channels >= 32
             ? 0xFFFFFFFFu
             : ((1u << channels) - 1u);
     }
@@ -814,7 +822,8 @@ tresult PLUGIN_API InfektProcessor::process(ProcessData& data)
         }
     }
 
-    if (data.numOutputs < 1 || data.outputs[0].numChannels < 2) {
+    if (data.numOutputs < 1 || !data.outputs
+        || data.outputs[0].numChannels < 2) {
         clearBuffers(data);
         return kResultOk;
     }
@@ -843,14 +852,17 @@ tresult PLUGIN_API InfektProcessor::process(ProcessData& data)
     int eventCount = 0;
     gatherEvents(data.inputEvents, events, 512, eventCount);
 
-    float* outL = data.outputs[0].channelBuffers32[0];
-    float* outR = data.outputs[0].channelBuffers32[1];
+    float* outL = data.outputs[0].channelBuffers32
+        ? data.outputs[0].channelBuffers32[0] : nullptr;
+    float* outR = data.outputs[0].channelBuffers32
+        ? data.outputs[0].channelBuffers32[1] : nullptr;
 
     /* The engine's input: IN SELECT picks the left, the mono sum or the right
      * of the stereo input bus (IN MODE / IN RING act on it). */
     const float* inL = nullptr;
     const float* inR = nullptr;
-    if (data.numInputs > 0 && data.inputs && data.inputs[0].numChannels > 0) {
+    if (data.numInputs > 0 && data.inputs && data.inputs[0].numChannels > 0
+        && data.inputs[0].channelBuffers32) {
         const auto& bus = data.inputs[0];
         inL = bus.channelBuffers32[0];
         inR = bus.numChannels > 1 ? bus.channelBuffers32[1] : inL;

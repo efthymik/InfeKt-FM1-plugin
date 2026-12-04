@@ -141,6 +141,8 @@ void EngineHost::initEngine()
     inFill_ = 0;
     lastInput_ = false;
     lastHostTempoActive_ = false;
+    externalMidiRead_.store(0, std::memory_order_relaxed);
+    externalMidiWrite_.store(0, std::memory_order_relaxed);
     std::memset(inBlockL_, 0, sizeof inBlockL_);
     std::memset(inBlockR_, 0, sizeof inBlockR_);
     std::memset(inAccL_, 0, sizeof inAccL_);
@@ -185,6 +187,8 @@ void EngineHost::reset()
     fifoCount_ = 0;
     inFill_ = 0;
     lastInput_ = false;
+    externalMidiRead_.store(0, std::memory_order_relaxed);
+    externalMidiWrite_.store(0, std::memory_order_relaxed);
     std::memset(inBlockL_, 0, sizeof inBlockL_);
     std::memset(inBlockR_, 0, sizeof inBlockR_);
     std::memset(inAccL_, 0, sizeof inAccL_);
@@ -326,8 +330,31 @@ void EngineHost::applyHostTempo()
 
 void EngineHost::midi(uint8_t status, uint8_t d1, uint8_t d2)
 {
-    if (synth_)
-        sy_midi(synth_.get(), status, d1, d2);
+    /* One producer (the host/UI thread), one consumer (process). */
+    const uint32_t w = externalMidiWrite_.load(std::memory_order_relaxed);
+    const uint32_t r = externalMidiRead_.load(std::memory_order_acquire);
+    if (w - r >= kExternalMidiCapacity)
+        return;
+    auto& e = externalMidi_[w % kExternalMidiCapacity];
+    e.sampleOffset = 0;
+    e.status = status;
+    e.d1 = d1;
+    e.d2 = d2;
+    externalMidiWrite_.store(w + 1, std::memory_order_release);
+}
+
+void EngineHost::drainExternalMidi()
+{
+    if (!synth_)
+        return;
+    uint32_t r = externalMidiRead_.load(std::memory_order_relaxed);
+    const uint32_t w = externalMidiWrite_.load(std::memory_order_acquire);
+    while (r != w) {
+        const auto& e = externalMidi_[r % kExternalMidiCapacity];
+        sy_midi(synth_.get(), e.status, e.d1, e.d2);
+        ++r;
+    }
+    externalMidiRead_.store(r, std::memory_order_release);
 }
 
 void EngineHost::clearOutput(float* outL, float* outR, int frames) const
@@ -427,6 +454,7 @@ void EngineHost::process(const float* inL, const float* inR,
     }
 
     applyPendingResampling();
+    drainExternalMidi();
 
     const bool input = inL != nullptr || inR != nullptr;
     if (!input && lastInput_) {
