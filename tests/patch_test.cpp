@@ -118,6 +118,34 @@ int main()
         }
     }
 
+    /* A changed payload byte with a stale checksum is not accepted. */
+    {
+        const auto item = asParsed(a001, 1, 0);
+        auto frame = infekt::PatchFile::writeSingle(item, false);
+        frame[100] ^= 1;
+        const auto parsed = infekt::PatchFile::parse(frame.data(), frame.size(), "corrupt");
+        check(parsed.patches.size() == 1, "corrupt single frame still parses");
+        if (parsed.patches.size() == 1) {
+            check(!parsed.patches[0].checksumOk, "corrupt frame checksum is rejected");
+            check(parsed.patches[0].checksumBad, "corrupt frame checksum is flagged");
+        }
+    }
+
+    /* The factory loader must reject a bank with one stale checksum. */
+    {
+        std::vector<infekt::ParsedPatch> items;
+        for (int i = 0; i < 128; ++i)
+            items.push_back(asParsed(factory.bank(0).slots[static_cast<std::size_t>(i)],
+                                     3, static_cast<uint8_t>(i)));
+        auto bank = infekt::PatchFile::writeBank(items);
+        bank[100] ^= 1;
+        infekt::FactoryBank bad;
+        std::string badError;
+        check(!bad.load(bank.data(), bank.size(), bytesB.data(), bytesB.size(), &badError),
+              "factory loader rejects a bad checksum");
+        check(!badError.empty(), "bad factory bank reports an error");
+    }
+
     /* Raw 256-byte files are accepted too. */
     std::vector<uint8_t> raw;
     raw.insert(raw.end(), a001.bytes.begin(), a001.bytes.end());

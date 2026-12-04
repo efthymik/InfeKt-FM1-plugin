@@ -87,12 +87,16 @@ juce::String InfektJuceProcessor::patchId(int byte)
 
 int InfektJuceProcessor::patchByteFromId(const juce::String& id)
 {
+    /* No substring: host automation calls this on the audio thread. */
     if (id.length() != 4 || id[0] != 'p')
         return -1;
-    for (int i = 1; i < 4; ++i)
-        if (!juce::CharacterFunctions::isDigit(id[i]))
+    int byte = 0;
+    for (int i = 1; i < 4; ++i) {
+        const auto c = id[i];
+        if (c < '0' || c > '9')
             return -1;
-    const int byte = id.substring(1).getIntValue();
+        byte = byte * 10 + static_cast<int>(c - '0');
+    }
     return byte >= 0 && byte < 256 ? byte : -1;
 }
 
@@ -221,10 +225,24 @@ void InfektJuceProcessor::releaseResources()
 void InfektJuceProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                        juce::MidiBuffer& midiMessages)
 {
-    if (bypass_.load(std::memory_order_relaxed)
-        || buffer.getNumChannels() < 2) {
+    /* MIDI is not processed while bypassed; reset the engine when the bypass
+     * changes so a note held across it cannot keep sounding. */
+    if (lastHostBypassed_) {
+        host_.reset();
+        lastHostBypassed_ = false;
+    }
+    const bool bypassed = bypass_.load(std::memory_order_relaxed);
+    if (bypassed || buffer.getNumChannels() < 2) {
+        if (bypassed && !lastBypass_) {
+            host_.reset();
+            lastBypass_ = true;
+        }
         buffer.clear();
         return;
+    }
+    if (lastBypass_) {
+        host_.reset();
+        lastBypass_ = false;
     }
 
     /* The main input and output share the buffer's channels: the engine reads
@@ -255,6 +273,10 @@ void InfektJuceProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 void InfektJuceProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer,
                                                juce::MidiBuffer& /*midi*/)
 {
+    if (!lastHostBypassed_) {
+        host_.reset();
+        lastHostBypassed_ = true;
+    }
     buffer.clear();
 }
 
@@ -295,14 +317,16 @@ void InfektJuceProcessor::parameterChanged(const juce::String& parameterID,
 
     if (parameterID.length() >= 2 && parameterID[0] == 'r') {
         bool numeric = true;
+        int index = 0;
         for (int i = 1; i < parameterID.length(); ++i) {
-            if (!juce::CharacterFunctions::isDigit(parameterID[i])) {
+            const auto c = parameterID[i];
+            if (c < '0' || c > '9') {
                 numeric = false;
                 break;
             }
+            index = index * 10 + static_cast<int>(c - '0');
         }
         if (numeric) {
-            const int index = parameterID.substring(1).getIntValue();
             if (index >= 0 && index < 12) {
                 routes_[static_cast<std::size_t>(index)].store(
                     static_cast<uint8_t>(juce::jlimit(
@@ -351,15 +375,24 @@ void InfektJuceProcessor::applyRoutes()
 
 void InfektJuceProcessor::setIntParameter(const juce::String& id, int value)
 {
-    if (auto* parameter = apvts_.getParameter(id))
+    if (auto* parameter = apvts_.getParameter(id)) {
+        const int current = static_cast<int>(std::lround(
+            parameter->convertFrom0to1(parameter->getValue())));
+        if (current == value)
+            return;
         parameter->setValueNotifyingHost(parameter->convertTo0to1(
             static_cast<float>(value)));
+    }
 }
 
 void InfektJuceProcessor::setBoolParameter(const juce::String& id, bool value)
 {
-    if (auto* parameter = apvts_.getParameter(id))
+    if (auto* parameter = apvts_.getParameter(id)) {
+        const bool current = parameter->getValue() > 0.5f;
+        if (current == value)
+            return;
         parameter->setValueNotifyingHost(value ? 1.0f : 0.0f);
+    }
 }
 
 int InfektJuceProcessor::getIntParameter(const juce::String& id) const

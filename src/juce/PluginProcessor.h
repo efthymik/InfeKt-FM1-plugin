@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -41,7 +42,15 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 10.0; }
+    double getTailLengthSeconds() const override
+    {
+        Patch patch;
+        getCurrentPatch(patch);
+        /* Decay 127 holds; FREE shimmer can outlast any fixed tail. */
+        if (patch.bytes[116] >= 127 || patch.shim[6] == 1)
+            return std::numeric_limits<double>::max();
+        return 10.0;
+    }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -104,6 +113,8 @@ private:
     int8_t sourceSlot_ = -1;
     std::atomic<bool> loadingPatch_{false};
     std::atomic<bool> mirroring_{false};
+    bool lastBypass_ = false;
+    bool lastHostBypassed_ = false;
     std::atomic<bool> hostBpmSync_{false};
     std::atomic<int> editorScaleCode_{0};
 
