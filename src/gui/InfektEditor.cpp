@@ -328,10 +328,15 @@ public:
         }
 
         browser_.onPatchLoaded = [this] {
+            /* A factory or init patch has no user file: SAVE must prompt, not
+             * overwrite whatever user patch was loaded before. */
+            if (processor_.getSourceBank() != InfektJuceProcessor::kSourceUser)
+                currentUserFile_ = juce::File();
             updateHeader();
             lcd_.setParam("PATCH LOADED", {});
         };
         browser_.onUserPatchLoaded = [this](const juce::File& file) { currentUserFile_ = file; };
+        browser_.onBankFileImport = [this](const juce::File& file) { importFile(file); };
         addChildComponent(browser_);
         addChildComponent(dialog_);
         dialog_.onCancel = [this] { cancelShowRawBytes(); };
@@ -639,6 +644,8 @@ private:
                         file.getFileName().toStdString());
                     if (parsed.patches.empty())
                         continue;
+                    if (parsed.patches.size() > 1)
+                        continue;   /* a bank is imported, never stepped as one patch */
                     processor_.loadPatch(parsed.patches.front().patch,
                                          InfektJuceProcessor::kSourceUser, -1);
                     currentUserFile_ = file;
@@ -719,7 +726,8 @@ private:
 
     void save()
     {
-        if (currentUserFile_.existsAsFile()) {
+        if (processor_.getSourceBank() == InfektJuceProcessor::kSourceUser
+            && currentUserFile_.existsAsFile()) {
             saveToFile(currentUserFile_, true);
             return;
         }
@@ -764,6 +772,21 @@ private:
         Patch current;
         processor_.getCurrentPatch(current);
 
+        /* Never replace a multi-patch bank with one patch. */
+        if (file.existsAsFile()) {
+            juce::MemoryBlock existing;
+            if (file.loadFileAsData(existing)) {
+                const auto existingParsed = PatchFile::parse(
+                    static_cast<const uint8_t*>(existing.getData()),
+                    static_cast<std::size_t>(existing.getSize()),
+                    file.getFileName().toStdString());
+                if (existingParsed.multi || existingParsed.patches.size() > 1) {
+                    lcd_.setParam("BANK FILE", "USE IMPORT");
+                    return;
+                }
+            }
+        }
+
         ParsedPatch parsed;
         parsed.patch = current;
         parsed.bank = 1;
@@ -784,6 +807,42 @@ private:
         updateHeader();
     }
 
+    void importFile(const juce::File& file)
+    {
+        const auto result = importPatchFile(file, paths::patchesDir());
+        switch (result.status) {
+        case ImportResult::Status::single:
+            processor_.loadPatch(result.patches.front().patch,
+                                 InfektJuceProcessor::kSourceUser, -1);
+            currentUserFile_ = file;
+            updateHeader();
+            lcd_.setParam("IMPORTED", file.getFileName());
+            break;
+        case ImportResult::Status::bank:
+            processor_.loadPatch(result.patches.front().patch,
+                                 InfektJuceProcessor::kSourceUser, -1);
+            currentUserFile_ = result.files.front();
+            browser_.refresh();
+            updateHeader();
+            lcd_.setParam("IMPORTED BANK",
+                          result.folder.getFileName() + " / "
+                              + juce::String(result.patches.size()) + " PATCHES");
+            break;
+        case ImportResult::Status::unsupportedMulti:
+            lcd_.setParam("UNSUPPORTED", "MULTI-PROGRAM DUMP");
+            break;
+        case ImportResult::Status::noPatch:
+            lcd_.setParam("NO PATCH IN", file.getFileName());
+            break;
+        case ImportResult::Status::error:
+            lcd_.setParam("IMPORT FAILED", result.error);
+            break;
+        case ImportResult::Status::none:
+        default:
+            break;
+        }
+    }
+
     void importDialog()
     {
         paths::patchesDir().createDirectory();
@@ -799,38 +858,7 @@ private:
                 const auto file = chooser.getResult();
                 if (file == juce::File())
                     return;
-                const auto result = importPatchFile(file, paths::patchesDir());
-                switch (result.status) {
-                case ImportResult::Status::single:
-                    safe->processor_.loadPatch(result.patches.front().patch,
-                                               InfektJuceProcessor::kSourceUser, -1);
-                    safe->currentUserFile_ = file;
-                    safe->updateHeader();
-                    safe->lcd_.setParam("IMPORTED", file.getFileName());
-                    break;
-                case ImportResult::Status::bank:
-                    safe->processor_.loadPatch(result.patches.front().patch,
-                                               InfektJuceProcessor::kSourceUser, -1);
-                    safe->currentUserFile_ = result.files.front();
-                    safe->browser_.refresh();
-                    safe->updateHeader();
-                    safe->lcd_.setParam("IMPORTED BANK",
-                                        result.folder.getFileName() + " / "
-                                            + juce::String(result.patches.size()) + " PATCHES");
-                    break;
-                case ImportResult::Status::unsupportedMulti:
-                    safe->lcd_.setParam("UNSUPPORTED", "MULTI-PROGRAM DUMP");
-                    break;
-                case ImportResult::Status::noPatch:
-                    safe->lcd_.setParam("NO PATCH IN", file.getFileName());
-                    break;
-                case ImportResult::Status::error:
-                    safe->lcd_.setParam("IMPORT FAILED", result.error);
-                    break;
-                case ImportResult::Status::none:
-                default:
-                    break;
-                }
+                safe->importFile(file);
             });
     }
 
