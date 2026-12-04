@@ -375,6 +375,41 @@ void testPatchBrowser()
     browser.refresh();
     check(!browser.insideUserFolder(), "missing folder resets to the USER root");
     check(browser.breadcrumb() == "USER", "reset breadcrumb");
+
+    /* A loose multi-patch bank is a bank row, never a single loadable patch:
+     * loading it as one patch and saving would destroy the rest of the bank. */
+    {
+        std::vector<infekt::ParsedPatch> items;
+        for (int i = 0; i < 2; ++i) {
+            infekt::ParsedPatch parsed;
+            parsed.patch = processor.factoryBank().bank(0).slots[static_cast<std::size_t>(i)];
+            parsed.bank = 1;
+            parsed.program = static_cast<uint8_t>(i);
+            parsed.checksumOk = true;
+            parsed.source = "test";
+            items.push_back(std::move(parsed));
+        }
+        const auto bytes = infekt::PatchFile::writeBank(items);
+        check(paths::writeFileAtomically(root.getChildFile("Loose Bank.syx"),
+                                         bytes.data(), bytes.size()),
+              "loose multi-patch bank written");
+        browser.refresh();
+
+        int bankRow = -1;
+        for (int row = 0; row < browser.visibleRowCount(); ++row)
+            if (browser.rowInfo(row).kind == PatchBrowser::RowKind::bank) {
+                bankRow = row;
+                break;
+            }
+        check(bankRow >= 0, "loose bank is a bank row, not a patch");
+
+        int imports = 0;
+        browser.onBankFileImport = [&imports](const juce::File&) { ++imports; };
+        if (bankRow >= 0)
+            browser.activateRow(bankRow);
+        check(imports == 1, "bank row activates import");
+    }
+
     browser.hide();
 }
 

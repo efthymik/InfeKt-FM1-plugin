@@ -7,6 +7,9 @@
 #include "patch/patch.h"
 
 #include <algorithm>
+#include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace infekt::gui {
@@ -123,6 +126,11 @@ void PatchBrowser::activateRow(int row)
     const Entry entry = entries_[static_cast<std::size_t>(
         filtered_[static_cast<std::size_t>(row)])];
 
+    if (entry.kind == RowKind::bank) {
+        if (onBankFileImport)
+            onBankFileImport(entry.file);
+        return;
+    }
     if (entry.kind == RowKind::folder) {
         currentUserFolder_ = entry.folder;
         scanUserEntries();
@@ -215,28 +223,67 @@ void PatchBrowser::scanUserEntries()
     std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) {
         return a.getFileName().compareIgnoreCase(b.getFileName()) < 0;
     });
+
+    std::set<std::string> seen;
     for (const auto& file : files) {
-        juce::MemoryBlock data;
-        if (!file.loadFileAsData(data))
-            continue;
-        const auto parsed = PatchFile::parse(
-            static_cast<const uint8_t*>(data.getData()),
-            static_cast<std::size_t>(data.getSize()),
-            file.getFileName().toStdString());
-        if (parsed.patches.empty())
+        const auto key = file.getFullPathName().toStdString();
+        seen.insert(key);
+
+        const juce::int64 modified = file.getLastModificationTime().toMilliseconds();
+        const juce::int64 size = file.getSize();
+        auto cached = fileCache_.find(key);
+        if (cached == fileCache_.end()
+            || cached->second.modified != modified
+            || cached->second.size != size) {
+            juce::MemoryBlock data;
+            if (!file.loadFileAsData(data)) {
+                fileCache_.erase(key);
+                continue;
+            }
+            auto parsed = PatchFile::parse(
+                static_cast<const uint8_t*>(data.getData()),
+                static_cast<std::size_t>(data.getSize()),
+                file.getFileName().toStdString());
+
+            CachedFile entry;
+            entry.modified = modified;
+            entry.size = size;
+            entry.patches = std::move(parsed.patches);
+            cached = fileCache_.insert_or_assign(key, std::move(entry)).first;
+        }
+
+        const auto& patches = cached->second.patches;
+        if (patches.empty())
             continue;
 
         Entry entry;
-        entry.kind = RowKind::patch;
         entry.bank = 3;
-        entry.patch = parsed.patches.front().patch;
         entry.file = file;
-        entry.name = currentUserFolder_ == root
-            ? juce::String(entry.patch.name()).trim()
-            : file.getFileNameWithoutExtension();
-        if (entry.name.isEmpty())
+        if (patches.size() > 1) {
+            /* A bank is imported into its own folder; loading it as one patch
+             * and saving would destroy the other patches. */
+            entry.kind = RowKind::bank;
             entry.name = file.getFileNameWithoutExtension();
+            entry.detail = juce::String(patches.size())
+                         + " PATCHES - CLICK TO IMPORT";
+        } else {
+            entry.kind = RowKind::patch;
+            entry.patch = patches.front().patch;
+            entry.name = currentUserFolder_ == root
+                ? juce::String(entry.patch.name()).trim()
+                : file.getFileNameWithoutExtension();
+            if (entry.name.isEmpty())
+                entry.name = file.getFileNameWithoutExtension();
+        }
         entries_.push_back(std::move(entry));
+    }
+
+    /* Drop cache entries for files that are no longer in this folder. */
+    for (auto it = fileCache_.begin(); it != fileCache_.end();) {
+        if (seen.find(it->first) == seen.end())
+            it = fileCache_.erase(it);
+        else
+            ++it;
     }
 }
 
@@ -457,6 +504,8 @@ juce::String PatchBrowser::entryLabel(const Entry& entry) const
         return "BACK";
     if (entry.kind == RowKind::folder)
         return entry.name;
+    if (entry.kind == RowKind::bank)
+        return entry.name + "  [BANK]";
     if (entry.bank == 2)
         return "INIT SAW";
     if (entry.bank == 3)

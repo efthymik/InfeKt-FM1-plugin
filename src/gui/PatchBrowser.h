@@ -4,6 +4,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "PluginProcessor.h"
@@ -13,7 +15,7 @@ namespace infekt::gui {
 class PatchBrowser final : public juce::Component,
                            private juce::ListBoxModel {
 public:
-    enum class RowKind { patch, folder, back };
+    enum class RowKind { patch, folder, back, bank };
 
     struct RowInfo {
         RowKind kind = RowKind::patch;
@@ -40,6 +42,9 @@ public:
 
     std::function<void()> onPatchLoaded;
     std::function<void(const juce::File&)> onUserPatchLoaded;
+    /* A loose multi-patch .syx is imported into a folder, never loaded as a
+     * single user patch (saving would overwrite the rest of the bank). */
+    std::function<void(const juce::File&)> onBankFileImport;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -58,6 +63,14 @@ private:
         juce::File folder;
     };
 
+    /* Parsed once per (path, mtime, size): refresh() no longer re-reads every
+     * .syx file on the message thread. */
+    struct CachedFile {
+        juce::int64 modified = 0;
+        juce::int64 size = -1;
+        std::vector<ParsedPatch> patches;
+    };
+
     int getNumRows() override;
     void paintListBoxItem(int row, juce::Graphics&, int width, int height,
                           bool selected) override;
@@ -74,6 +87,7 @@ private:
     void updateBreadcrumb();
 
     InfektJuceProcessor& processor_;
+    std::map<std::string, CachedFile> fileCache_;
     juce::Rectangle<int> panel_;
     juce::Label title_, crumb_;
     juce::TextButton initTab_, aTab_, bTab_, userTab_, close_;
