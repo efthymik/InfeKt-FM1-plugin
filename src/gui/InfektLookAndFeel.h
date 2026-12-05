@@ -148,6 +148,12 @@ public:
             g.strokePath(valuePath, arcStroke);
         }
 
+        if (static_cast<bool>(slider.getProperties()["bipolar"])) {
+            /* a quiet centre detent */
+            g.setColour(colour(palette().knobRim));
+            g.drawLine(c.x, c.y - size * 0.365f, c.x, c.y - size * 0.305f, 1.5f);
+        }
+
         const float body = size * 0.3f;
         g.setColour(colour(palette().knob));
         g.fillEllipse(c.x - body, c.y - body, body * 2.0f, body * 2.0f);

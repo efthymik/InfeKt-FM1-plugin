@@ -9,6 +9,7 @@
 #include "gui/BankImport.h"
 #include "gui/InfektEditor.h"
 #include "gui/PatchBrowser.h"
+#include "gui/ParamFormat.h"
 #include "gui/Theme.h"
 #include "patch/patch.h"
 
@@ -713,6 +714,16 @@ int main()
     testProcessorRobustness();
     testRawGate();
     resetSettings();
+
+    {
+        const auto osc1Waves = infekt::gui::comboEntries("p019", 0, false);
+        const auto osc2Waves = infekt::gui::comboEntries("p024", 0, false);
+        check(osc1Waves.size() == 65 && osc2Waves.size() == 65,
+              "OSC 1 / OSC 2 WAVE dropdowns expose 0..64");
+        check(osc1Waves.size() == 65 && osc1Waves.front().text == "SINE"
+                  && osc1Waves[64].value == 64,
+              "OSC WAVE dropdown starts at SINE and ends at WAVE 64");
+    }
 
     infekt::InfektJuceProcessor processor;
     processor.prepareToPlay(44100.0, 128);

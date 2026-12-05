@@ -44,12 +44,8 @@ The built plugins land under `build/infekt-fm1-juce_artefacts/Release/`. Full Li
 | **[MANUAL.md](MANUAL.md)** | Player's guide: signal flow, every control, the raw bytes, and the full parameter reference |
 | **[BUILDING.md](BUILDING.md)** | Linux dependencies, build options, tests, validator and manual checks |
 | **[UPSTREAM.md](UPSTREAM.md)** | Engine provenance and the pinned VST3 SDK |
-| **[mockup/README.md](mockup/README.md)** | The static HTML editor mockup |
+| **[mockup/README.md](mockup/README.md)** | The interactive HTML editor mockup |
 | **[resources/factory/CREDITS.txt](resources/factory/CREDITS.txt)** | Factory bank authors and permissions |
-
-## Status
-
-Version 0.1.0 is the first working cut. Both VST3 builds pass the Steinberg validator 47/47, and the render, state, MIDI, voice, input, event, factory-bank, multi-instance and resampler tests pass. Packaging is not done yet.
 
 ## Licensing
 
