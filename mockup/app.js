@@ -1,7 +1,8 @@
-/* InfeKt-FM1 GUI mockup: renders the four pages from the shared layout tables
+/* InfeKt-FM1 GUI mockup: renders every page from the shared layout tables
  * (layout.js, generated from resources/ui/layout.json) with the plugin's
  * layout algorithm and drawing primitives (src/gui/LayoutEngine.cpp,
- * src/gui/*.cpp). Absolute positions only; flat fills, outlines, arcs, text. */
+ * src/gui/*.cpp), plus the same-slot interaction controls: WAVE dropdown,
+ * numeric drag/type fields, segmented states and pickers. */
 (() => {
 const D = window.FM1, UI = window.UI, T = UI.theme, M = UI.metrics;
 for (const [k, v] of Object.entries(T)) document.documentElement.style.setProperty("--" + k, v);
@@ -146,13 +147,17 @@ function arcD(cx, cy, r, a0, a1) {
   return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`;
 }
 /* a knob in a size x size square: track arc, value arc, body, rim, pointer */
-function knob(parent, x, y, size) {
+function knob(parent, x, y, size, center = false) {
   const s = svgEl("svg", { class: "k", width: size, height: size }, parent);
   Object.assign(s.style, { left: x + "px", top: y + "px" });
   const c = size / 2, r = size * 0.425, sw = size * 0.07;
   svgEl("path", { d: arcD(c, c, r, A0, A1), stroke: T.track, "stroke-width": sw, fill: "none", "stroke-linecap": "round" }, s);
   const val = svgEl("path", { stroke: T.accent, "stroke-width": sw, fill: "none", "stroke-linecap": "round" }, s);
   const body = svgEl("circle", { cx: c, cy: c, r: size * 0.3, fill: T.knob, stroke: T.knobRim, "stroke-width": 1 }, s);
+  if (center) {
+    const [tx0, ty0] = pt(c, c, 0, size * 0.305), [tx1, ty1] = pt(c, c, 0, size * 0.365);
+    svgEl("line", { x1: tx0, y1: ty0, x2: tx1, y2: ty1, stroke: T.knobRim, "stroke-width": 1.5, "stroke-linecap": "round" }, s);
+  }
   const ptr = svgEl("line", { stroke: T.pointer, "stroke-width": Math.max(1.6, size * 0.055), "stroke-linecap": "round" }, s);
   return {
     el: s,
@@ -182,6 +187,167 @@ function showParam(c) {
 /* ------------------------------------------------------------ controls */
 const ctxControls = [];
 const labelOf = c => (isReverb() && c.alt ? c.alt : c.l);
+
+/* ------------------------------------------------------------ interaction model
+ * Same slots, richer affordances: small 2–4-state parameters become segmented
+ * controls; large/discrete lists become same-slot pickers; bipolar knobs get
+ * a centre detent. Nothing moves. */
+const SEGMENTS = {
+  p158: { options: [["NEG", 0], ["POS", 1]] },                              // FILTER 1 ENV POL
+  p159: { options: [["NEG", 0], ["POS", 1]] },                              // FILTER 2 ENV POL
+  p035: { options: [["SQR", 0], ["TRI", 1]], get: v => (v > 0 ? 1 : 0) },   // SUB SHAPE
+  p102: { options: [["L", 0], ["LR", 1], ["R", 2]], get: v => (v > 2 ? 0 : v) }, // INPUT SELECT
+  p053: { options: [["SER 4", 0], ["SER 6", 1], ["PAR", 2], ["SPL", 3]], grid: true }, // ROUTING
+  p070: { options: [["POLY", 0], ["MONO", 1]] },                            // LFO 1 MODE
+  p082: { options: [["POLY", 0], ["MONO", 1]] },                            // LFO 2 MODE
+  p137: { options: [["POLY", 0], ["MONO", 1]] },                            // LFO 3 MODE
+  p153: { options: [["STEP", 0], ["GLIDE", 1], ["STEP 2", 2], ["GLIDE 2", 3]], grid: true } // SMOOTH
+};
+
+const PICKERS = {
+  p019: { kind: "wave", min: 0, max: 64, layout: "p5", title: "OSC 1 WAVE" },
+  p024: { kind: "wave", min: 0, max: 64, layout: "p5", title: "OSC 2 WAVE" }
+};
+
+/* Drag fields. Click to type, drag to change, wheel to step. */
+const NUMFIELDS = {
+  p097: {
+    min: 0, max: 15, dragPx: 5,
+    label: v => v === 0 ? "OFF" : fmt("p097", v) + "v",
+    editMin: 0, editMax: 12, editValue: v => v === 0 ? 0 : parseInt(fmt("p097", v), 10),
+    fromEdit: v => v <= 0 ? 0 : Math.min(11, Math.max(1, v - 1))
+  },
+  maxVoices: {
+    min: 1, max: 128, dragPx: 0.75,
+    label: v => fmt("maxVoices", v) + "v",
+    editMin: 1, editMax: 128, editValue: v => v, fromEdit: v => v
+  },
+  p130: {
+    min: 0, max: 127, dragPx: 1,
+    label: v => patternLabel(v),
+    editMin: 0, editMax: 127, editValue: v => v, fromEdit: v => v
+  },
+  p131: {
+    min: 0, max: 3, dragPx: 4,
+    label: v => fmt("p131", v),
+    editMin: 1, editMax: 4, editValue: v => v + 1, fromEdit: v => v - 1
+  },
+  p144: {
+    min: 0, max: 127, dragPx: 0.75,
+    label: v => fmt("p144", v),
+    editMin: 63, editMax: 190, editValue: v => v + 63, fromEdit: v => v - 63
+  }
+};
+
+/* WAVE is a dropdown, not a knob. */
+const WAVE_DROPDOWNS = new Set(["p019", "p024"]);
+
+function waveLabel(v) {
+  if (v === 0) return "SINE";
+  if (v === 1) return "TRI";
+  if (v === 64) return "WIDE PULSE";
+  return "WAVE " + v;
+}
+function patternLabel(v) {
+  if (v === 0 || v > 61) return "STR";
+  return "PAT " + v;
+}
+function segCurrent(id, v) {
+  const spec = SEGMENTS[id];
+  return spec && spec.get ? spec.get(v) : v;
+}
+
+let pickerEl = null, pickerScrim = null;
+function pickerKey(e) { if (e.key === "Escape") closePicker(); }
+function closePicker() {
+  if (pickerEl) { pickerEl.remove(); pickerEl = null; }
+  if (pickerScrim) { pickerScrim.remove(); pickerScrim = null; }
+  document.removeEventListener("keydown", pickerKey);
+}
+function openPicker(c, anchor) {
+  const spec = PICKERS[c.id];
+  if (!spec) return;
+  closePicker();
+
+  const scrim = document.createElement("div");
+  scrim.className = "picker-scrim";
+  scrim.onclick = closePicker;
+
+  const el = document.createElement("div");
+  el.className = "picker";
+
+  const head = document.createElement("div");
+  head.className = "picker-head";
+  const title = document.createElement("span");
+  title.className = "picker-title";
+  title.textContent = spec.title || c.n;
+  const cur = document.createElement("span");
+  cur.className = "picker-value";
+  cur.textContent = fmt(c.id, state[c.id]);
+  const close = document.createElement("button");
+  close.className = "picker-close";
+  close.textContent = "×";
+  close.onclick = closePicker;
+  head.append(title, cur, close);
+
+  const body = document.createElement("div");
+  body.className = "picker-body";
+
+  if (spec.kind === "number") {
+    const row = document.createElement("div");
+    row.className = "picker-num";
+    const minus = document.createElement("button");
+    minus.textContent = "−";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = spec.min; input.max = spec.max; input.step = spec.step || 1;
+    input.value = spec.disp(state[c.id]);
+    const plus = document.createElement("button");
+    plus.textContent = "+";
+    const commit = () => {
+      let v = parseInt(input.value, 10);
+      if (isNaN(v)) return;
+      v = Math.max(spec.min, Math.min(spec.max, v));
+      set(c.id, spec.raw(v));
+      showParam(c);
+      input.value = spec.disp(state[c.id]);
+    };
+    minus.onclick = () => { input.value = spec.disp(state[c.id]) - (spec.step || 1); commit(); };
+    plus.onclick = () => { input.value = spec.disp(state[c.id]) + (spec.step || 1); commit(); };
+    input.addEventListener("keydown", e => { if (e.key === "Enter") commit(); });
+    row.append(minus, input, plus);
+    body.append(row);
+    requestAnimationFrame(() => { input.focus(); input.select(); });
+  } else {
+    const grid = document.createElement("div");
+    grid.className = "picker-grid " + spec.layout;
+    for (let v = spec.min; v <= spec.max; v++) {
+      const b = document.createElement("button");
+      b.textContent = spec.kind === "wave" ? waveLabel(v)
+                    : spec.kind === "pattern" ? patternLabel(v)
+                    : fmt(c.id, v);
+      b.title = b.textContent;
+      if (v === state[c.id]) b.classList.add("on");
+      b.onclick = () => { set(c.id, v); showParam(c); closePicker(); };
+      grid.append(b);
+    }
+    body.append(grid);
+  }
+
+  el.append(head, body);
+  document.body.append(scrim, el);
+  const r = anchor.getBoundingClientRect();
+  const w = el.offsetWidth || 360, h = el.offsetHeight || 320;
+  let left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  el.style.left = left + "px";
+  el.style.top = top + "px";
+  pickerEl = el;
+  pickerScrim = scrim;
+  document.addEventListener("keydown", pickerKey);
+}
+
 function control(c, x, y, w, h, small) {
   const root = box("ctl", x, y, w, h);
   const labelH = small ? 13 : 15, labelY = small ? 34 : 48, size = small ? M.fSmallLabel : M.fLabel;
@@ -193,13 +359,130 @@ function control(c, x, y, w, h, small) {
     label.style.color = hot || drag ? T.labelHot : T.label;
   };
   let redraw = () => {};
-  if (c.t === "knob" || c.t === "knobv") {
+  if (WAVE_DROPDOWNS.has(c.id)) {
+    const sel = box("combo wavecombo", 3, 13, w - 6, M.comboH, root, "button");
+    const val = document.createElement("span");
+    val.className = "wave-value";
+    const caret = document.createElement("span");
+    caret.className = "wave-caret";
+    caret.textContent = "⌄";
+    sel.append(val, caret);
+    sel.title = "Open wave list";
+    redraw = () => { val.textContent = waveLabel(state[c.id]); relabel(); };
+    sel.addEventListener("click", () => openPicker(c, root));
+    sel.addEventListener("wheel", e => {
+      e.preventDefault();
+      set(c.id, Math.max(0, Math.min(64, state[c.id] + (e.deltaY < 0 ? 1 : -1))));
+      showParam(c);
+    }, { passive: false });
+  } else if (NUMFIELDS[c.id]) {
+    const def = NUMFIELDS[c.id];
+    const field = box("numfield", 3, 9, w - 6, 32, root);
+    const val = document.createElement("span");
+    val.className = "numfield-value";
+    const grip = document.createElement("span");
+    grip.className = "numfield-grip";
+    field.append(val, grip);
+    field.title = "Click to type; drag up/down to change; wheel steps";
+    let editing = false;
+    const edit = () => {
+      if (editing) return;
+      editing = true;
+      const input = document.createElement("input");
+      input.className = "numfield-input";
+      input.type = "number";
+      input.inputMode = "numeric";
+      input.min = def.editMin;
+      input.max = def.editMax;
+      input.step = 1;
+      input.value = def.editValue(state[c.id]);
+      field.appendChild(input);
+      input.focus();
+      input.select();
+      let done = false;
+      const finish = commit => {
+        if (done) return;
+        done = true;
+        if (commit) {
+          const v = parseInt(input.value, 10);
+          if (!isNaN(v)) {
+            const shown = Math.max(def.editMin, Math.min(def.editMax, v));
+            const raw = def.fromEdit(shown);
+            set(c.id, Math.max(def.min, Math.min(def.max, raw)));
+            showParam(c);
+          }
+        }
+        input.remove();
+        editing = false;
+        redraw();
+      };
+      input.addEventListener("pointerdown", e => e.stopPropagation());
+      input.addEventListener("pointerup", e => e.stopPropagation());
+      input.addEventListener("click", e => e.stopPropagation());
+      input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+    };
+    redraw = () => { val.textContent = def.label(state[c.id]); relabel(); };
+    let startY = 0, startV = 0, dragging = false, moved = false;
+    field.addEventListener("pointerdown", e => {
+      field.setPointerCapture(e.pointerId);
+      dragging = true; moved = false; startY = e.clientY; startV = state[c.id];
+      showParam(c);
+    });
+    field.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      const px = e.shiftKey ? def.dragPx * 3 : def.dragPx;
+      let nv = Math.round(startV + (startY - e.clientY) / px);
+      nv = Math.max(def.min, Math.min(def.max, nv));
+      if (nv !== state[c.id]) { moved = true; set(c.id, nv); showParam(c); }
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      if (!moved) edit();
+    };
+    field.addEventListener("pointerup", end);
+    field.addEventListener("pointercancel", () => { dragging = false; });
+    field.addEventListener("wheel", e => {
+      e.preventDefault();
+      set(c.id, Math.max(def.min, Math.min(def.max, state[c.id] + (e.deltaY < 0 ? 1 : -1))));
+      showParam(c);
+    }, { passive: false });
+  } else if (SEGMENTS[c.id]) {
+    const spec = SEGMENTS[c.id];
+    const cls = "seg" + (spec.grid ? " grid" : "") + (spec.compact ? " compact" : "");
+    const wrap = box(cls, 3, 13, w - 6, spec.grid ? 30 : 26, root);
+    const btns = spec.options.map(([txt, val]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = txt;
+      b.dataset.v = String(val);
+      b.title = txt;
+      wrap.appendChild(b);
+      b.addEventListener("click", () => { set(c.id, val); showParam(c); redraw(); });
+      return b;
+    });
+    redraw = () => {
+      const cur = String(segCurrent(c.id, state[c.id]));
+      btns.forEach(b => b.classList.toggle("on", b.dataset.v === cur));
+      relabel();
+    };
+  } else if (c.t === "knob" || c.t === "knobv") {
     const ks = small ? M.smallKnob : M.knob;
     const kx = c.t === "knobv" ? 4 : Math.round((w - ks) / 2), ky = small ? 2 : 4;
-    const k = knob(root, kx, ky, ks);
+    const k = knob(root, kx, ky, ks, bipolar(c.id));
     let readout = null;
     if (c.t === "knobv")
       readout = text("", 48, 16, w - 50, 16, { size: M.fValue, color: T.value }, root);
+    let pickHint = null;
+    if (PICKERS[c.id]) {
+      pickHint = text("▾", w - 18, 0, 18, 12, { size: 9, color: T.hint, align: "r" }, root);
+      pickHint.style.cursor = "pointer";
+      pickHint.title = "Click to choose";
+    }
     redraw = () => {
       const r = knobRange(c.id), v = Math.max(r.min, Math.min(r.max, state[c.id]));
       const n = (v - r.min) / (r.max - r.min || 1);
@@ -208,19 +491,50 @@ function control(c, x, y, w, h, small) {
       if (readout) readout.textContent = fmt(c.id, state[c.id]);
       relabel();
     };
-    let startY = 0, startV = 0;
-    k.el.addEventListener("pointerdown", e => { k.el.setPointerCapture(e.pointerId); drag = true; startY = e.clientY; startV = state[c.id]; redraw(); showParam(c); });
+    let startY = 0, startV = 0, moved = false, suppressClick = false, clickTimer = 0;
+    k.el.addEventListener("pointerdown", e => {
+      k.el.setPointerCapture(e.pointerId);
+      drag = true; moved = false; suppressClick = false;
+      startY = e.clientY; startV = state[c.id];
+      redraw(); showParam(c);
+    });
     k.el.addEventListener("pointermove", e => {
       if (!drag) return;
+      if (Math.abs(e.clientY - startY) > 2) moved = true;
       const r = knobRange(c.id), px = e.shiftKey ? 800 : 200;
-      set(c.id, Math.max(r.min, Math.min(r.max, startV + (startY - e.clientY) / px * (r.max - r.min))));
+      let nv = startV + (startY - e.clientY) / px * (r.max - r.min);
+      nv = Math.max(r.min, Math.min(r.max, nv));
+      if (bipolar(c.id) && Math.abs(nv - 64) <= 2) nv = 64;
+      set(c.id, nv);
       showParam(c);
     });
-    const end = () => { drag = false; redraw(); };
+    const end = () => { suppressClick = moved; drag = false; redraw(); };
     k.el.addEventListener("pointerup", end);
     k.el.addEventListener("pointercancel", end);
-    k.el.addEventListener("dblclick", () => { set(c.id, defaults[c.id]); showParam(c); });
-    k.el.addEventListener("wheel", e => { e.preventDefault(); const r = knobRange(c.id); set(c.id, Math.max(r.min, Math.min(r.max, state[c.id] + (e.deltaY < 0 ? 1 : -1)))); showParam(c); }, { passive: false });
+    k.el.addEventListener("dblclick", () => { clearTimeout(clickTimer); set(c.id, defaults[c.id]); showParam(c); });
+    k.el.addEventListener("wheel", e => {
+      e.preventDefault();
+      const r = knobRange(c.id);
+      let nv = state[c.id] + (e.deltaY < 0 ? 1 : -1);
+      nv = Math.max(r.min, Math.min(r.max, nv));
+      if (bipolar(c.id) && Math.abs(nv - 64) <= 2) nv = 64;
+      set(c.id, nv); showParam(c);
+    }, { passive: false });
+    if (PICKERS[c.id]) {
+      const open = e => { e.stopPropagation(); openPicker(c, root); };
+      if (readout) {
+        readout.style.cursor = "pointer";
+        readout.title = "Click to choose";
+        readout.addEventListener("click", open);
+      }
+      if (pickHint) pickHint.addEventListener("click", open);
+      k.el.addEventListener("click", e => {
+        e.stopPropagation();
+        if (suppressClick) { suppressClick = false; return; }
+        clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => openPicker(c, root), 220);
+      });
+    }
   } else if (c.t === "combo") {
     const sel = box("combo", 3, 13, w - 6, M.comboH, root, "select");
     sel.style.fontSize = M.fCombo + "px";

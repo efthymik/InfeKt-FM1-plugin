@@ -1,12 +1,27 @@
 # Editor mockup
 
-A static HTML rendering of the JUCE editor, for reviewing layout, sizes and
-colours without building the plugin. Open `index.html` in a browser.
+The interactive HTML mockup of the JUCE editor. Open `index.html` in a browser.
 
 It reads the same tables as the plugin and runs the same layout arithmetic
-(`src/gui/LayoutEngine.cpp`), so the geometry matches the editor. Drawing is
-limited to what the JUCE side does: flat fills, 1 px outlines, arcs and
-Manrope text.
+(`src/gui/LayoutEngine.cpp`), so the geometry matches the editor. The mockup
+also implements the editor's same-slot controls:
+
+- `WAVE` is a dropdown, not a knob.
+- `UNISON VOICES`, `MAX VOICES` (`POLY`), `ARP PATTERN`, `ARP OCTAVES` and
+  `ARP TEMPO` are numeric fields: drag up/down, wheel to step, click to type,
+  Enter/blur to commit, Escape to cancel.
+- `ENV POL`, `SUB SHP`, `INPUT SELECT`, `ROUTING`, `LFO MODE` and `SMOOTH` are
+  segmented controls.
+- `KEY BASE` remains a normal knob.
+- Bipolar controls snap to centre and show a centre detent.
+
+All five pages are present: `OSC / FILTER`, `LFO / MATRIX`, `EFFECTS`,
+`ARP / SETTINGS` and the hidden `RAW BYTES` page behind the DEFAULTS gate.
+
+`app.js` is the renderer. `style.css` carries the layout chrome, the numeric
+fields, the segmented controls and the pickers.
+
+## Generated files
 
 - `layout.js` and `src/gui/ui_layout.h` are generated from
   `resources/ui/layout.json` (pages, sections, controls), together with the
@@ -21,6 +36,9 @@ After editing `layout.json`:
 python tools/gen_ui_layout.py
 python mockup/gen_data.py      # only if params.json or the banks change
 ```
+
+The JUCE editor uses the same same-slot controls: `makeControl` selects them by
+parameter id while the shared layout table keeps the original widget types.
 
 The fonts in `fonts/` are Manrope (SIL Open Font License, `fonts/OFL-Manrope.txt`).
 

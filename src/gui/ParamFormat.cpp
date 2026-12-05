@@ -15,6 +15,11 @@ bool continuesWithWaves(int byte)
     return byte == 68 || byte == 80 || byte == 136 || byte == 169;
 }
 
+bool isWaveDropdownByte(int byte)
+{
+    return byte == 19 || byte == 24;   /* OSC 1 / OSC 2 WAVE */
+}
+
 const char* const kNotes[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 const char* const kLayers[5] = {"OCT", "OCT+5TH", "2 OCT", "OCT+SUB", "5TH"};
 const char* const kTails[2] = {"LIMITED", "FREE"};
@@ -181,8 +186,12 @@ std::vector<ComboEntry> comboEntries(const juce::String& id, int value, bool rev
     const int byte = patchByteOf(id);
     if (byte >= 0) {
         /* the firmware's edit range: its names, or fewer (FILTER 2: no analog
-         * modes), or more (the waves after the LFO shapes) */
-        count = hasNames(byte) ? uiMaximum(byte, reverb) + 1 : 2;
+         * modes), or more (the waves after the LFO shapes). The oscillator
+         * WAVE controls are a dropdown of the 0..64 meaningful waves. */
+        if (isWaveDropdownByte(byte))
+            count = 65;
+        else
+            count = hasNames(byte) ? uiMaximum(byte, reverb) + 1 : 2;
     } else if (id == "s1") {
         count = 5;
     } else if (id == "s6") {

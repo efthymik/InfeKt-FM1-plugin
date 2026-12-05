@@ -11,6 +11,68 @@ namespace infekt::gui {
 namespace m = ui::metrics;
 using LF = InfektLookAndFeel;
 
+namespace {
+
+bool isWaveDropdownId(const juce::String& id)
+{
+    return id == "p019" || id == "p024";
+}
+
+bool isNumericFieldId(const juce::String& id)
+{
+    return id == "p097" || id == "maxVoices" || id == "p130"
+        || id == "p131" || id == "p144";
+}
+
+bool isSegmentedId(const juce::String& id)
+{
+    return id == "p158" || id == "p159" || id == "p035" || id == "p102"
+        || id == "p053" || id == "p070" || id == "p082" || id == "p137"
+        || id == "p153";
+}
+
+juce::String patternLabel(int v)
+{
+    return v == 0 || v > 61 ? juce::String("STR") : "PAT " + juce::String(v);
+}
+
+struct SegmentOption {
+    const char* text;
+    int value;
+};
+
+struct SegmentSet {
+    const SegmentOption* options = nullptr;
+    int count = 0;
+    bool grid = false;
+};
+
+const SegmentOption kNegPos[] = {{"NEG", 0}, {"POS", 1}};
+const SegmentOption kSubShape[] = {{"SQR", 0}, {"TRI", 1}};
+const SegmentOption kInputSelect[] = {{"L", 0}, {"LR", 1}, {"R", 2}};
+const SegmentOption kRouting[] = {{"SER 4", 0}, {"SER 6", 1}, {"PAR", 2}, {"SPL", 3}};
+const SegmentOption kPolyMono[] = {{"POLY", 0}, {"MONO", 1}};
+const SegmentOption kSmooth[] = {{"STEP", 0}, {"GLIDE", 1}, {"STEP 2", 2}, {"GLIDE 2", 3}};
+
+SegmentSet segmentSet(const juce::String& id)
+{
+    if (id == "p158" || id == "p159")
+        return {kNegPos, 2, false};
+    if (id == "p035")
+        return {kSubShape, 2, false};
+    if (id == "p102")
+        return {kInputSelect, 3, false};
+    if (id == "p053")
+        return {kRouting, 4, true};
+    if (id == "p070" || id == "p082" || id == "p137")
+        return {kPolyMono, 2, false};
+    if (id == "p153")
+        return {kSmooth, 4, true};
+    return {};
+}
+
+} // namespace
+
 /* ------------------------------------------------------------ ParamControl */
 
 ParamControl::ParamControl(ControlContext& context, const ui::Control& spec, bool small)
@@ -147,7 +209,15 @@ KnobControl::KnobControl(ControlContext& context, const ui::Control& spec, bool 
     slider_.onValueChange = [this] {
         if (updating_ || !attachment_)
             return;
-        const float v = static_cast<float>(slider_.getValue());
+        float v = static_cast<float>(slider_.getValue());
+        if (dragging_ && isBipolar(spec_.id, reverb()) && std::abs(v - 64.0f) <= 2.0f) {
+            v = 64.0f;
+            if (slider_.getValue() != 64.0) {
+                updating_ = true;
+                slider_.setValue(64.0, juce::dontSendNotification);
+                updating_ = false;
+            }
+        }
         if (dragging_)
             attachment_->setValueAsPartOfGesture(v);
         else
@@ -208,6 +278,294 @@ void KnobControl::paint(juce::Graphics& g)
                    juce::Rectangle<int>(48, 16, getWidth() - 50, 16),
                    juce::Justification::centredLeft, false);
     }
+}
+
+/* ------------------------------------------------------------ NumericFieldControl */
+
+NumericFieldControl::NumericFieldControl(ControlContext& context, const ui::Control& spec, bool small)
+    : ParamControl(context, spec, small)
+{
+    /* the field is one component; the base's child-event listener would deliver
+     * each click and wheel twice */
+    removeMouseListener(this);
+    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    editor_.setVisible(false);
+    editor_.setJustification(juce::Justification::centred);
+    editor_.setFont(LF::font(13.0f, LF::bold));
+    editor_.setIndents(2, 0);
+    editor_.setBorder(juce::BorderSize<int>(1, 1, 1, 1));
+    editor_.setInputRestrictions(4, "0123456789+-");
+    editor_.onReturnKey = [this] { finishEdit(true); };
+    editor_.onEscapeKey = [this] { finishEdit(false); };
+    editor_.onFocusLost = [this] { finishEdit(true); };
+    addChildComponent(editor_);
+    start();
+}
+
+NumericFieldControl::Config NumericFieldControl::config() const
+{
+    const juce::String id(spec_.id);
+    if (id == "p097")     return {0, 15, 5.0f};
+    if (id == "maxVoices") return {1, 128, 0.75f};
+    if (id == "p130")     return {0, 127, 1.0f};
+    if (id == "p131")     return {0, 3, 4.0f};
+    if (id == "p144")     return {0, 127, 0.75f};
+    return {0, 127, 1.0f};
+}
+
+juce::Rectangle<int> NumericFieldControl::fieldArea() const
+{
+    return {3, 9, juce::jmax(0, getWidth() - 6), 32};
+}
+
+juce::String NumericFieldControl::displayValue() const
+{
+    const juce::String id(spec_.id);
+    if (id == "p097")
+        return value_ == 0 ? juce::String("OFF") : formatValue(id, value_, false) + "v";
+    if (id == "maxVoices")
+        return formatValue(id, value_, false) + "v";
+    if (id == "p130")
+        return patternLabel(value_);
+    return formatValue(id, value_, false);
+}
+
+juce::String NumericFieldControl::editText() const
+{
+    const juce::String id(spec_.id);
+    if (id == "p097")
+        return value_ == 0 ? juce::String("0") : formatValue(id, value_, false);
+    if (id == "p131")
+        return juce::String(value_ + 1);
+    if (id == "p144")
+        return juce::String(value_ + 63);
+    return juce::String(value_);
+}
+
+void NumericFieldControl::refresh()
+{
+    ParamControl::refresh();
+    editor_.setBounds(fieldArea());
+}
+
+void NumericFieldControl::resized()
+{
+    editor_.setBounds(fieldArea());
+}
+
+void NumericFieldControl::paint(juce::Graphics& g)
+{
+    const auto f = fieldArea().toFloat();
+    g.setColour(LF::colour(palette().well));
+    g.fillRoundedRectangle(f, 2.0f);
+    g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
+    g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
+
+    g.setColour(LF::colour(palette().title));
+    g.setFont(LF::font(13.0f, LF::bold));
+    g.drawText(displayValue(), fieldArea(), juce::Justification::centred, false);
+
+    /* the dashed drag grip */
+    const auto r = fieldArea();
+    const int y = r.getBottom() - 6;
+    g.setColour(LF::colour(palette().hint).withAlpha(0.45f));
+    for (int x = r.getX() + 10; x < r.getRight() - 10; x += 4)
+        g.fillRect(x, y, 2, 1);
+
+    ParamControl::paint(g);
+}
+
+void NumericFieldControl::beginEdit()
+{
+    if (editor_.isVisible())
+        return;
+    editor_.setBounds(fieldArea());
+    editor_.setText(editText(), false);
+    editor_.setVisible(true);
+    editor_.toFront(false);
+    editor_.grabKeyboardFocus();
+    editor_.selectAll();
+}
+
+void NumericFieldControl::finishEdit(bool commit)
+{
+    if (!editor_.isVisible())
+        return;
+
+    const auto text = editor_.getText().trim();
+    editor_.setVisible(false);
+    editor_.setBounds(fieldArea());
+
+    if (commit && text.isNotEmpty() && text.containsOnly("0123456789+-")) {
+        const int shown = text.getIntValue();
+        int raw = shown;
+        const juce::String id(spec_.id);
+        if (id == "p097")
+            raw = shown <= 0 ? 0 : juce::jlimit(1, 11, shown - 1);
+        else if (id == "maxVoices")
+            raw = juce::jlimit(1, 128, shown);
+        else if (id == "p130")
+            raw = juce::jlimit(0, 127, shown);
+        else if (id == "p131")
+            raw = juce::jlimit(0, 3, shown - 1);
+        else if (id == "p144")
+            raw = juce::jlimit(0, 127, shown - 63);
+        if (attachment_)
+            attachment_->setValueAsCompleteGesture(static_cast<float>(raw));
+        touched();
+    }
+    repaint();
+}
+
+void NumericFieldControl::mouseDown(const juce::MouseEvent& e)
+{
+    if (editor_.isVisible() || e.eventComponent != this || !e.mods.isLeftButtonDown())
+        return;
+    gesture_ = true;
+    moved_ = false;
+    dragging_ = false;
+    dragStartY_ = e.getPosition().y;
+    dragStartValue_ = value_;
+    if (attachment_)
+        attachment_->beginGesture();
+    touched();
+}
+
+void NumericFieldControl::mouseDrag(const juce::MouseEvent& e)
+{
+    if (!gesture_ || e.eventComponent != this)
+        return;
+
+    const auto cfg = config();
+    const int dy = dragStartY_ - e.getPosition().y;
+    if (std::abs(dy) > 2)
+        moved_ = true;
+    const float px = e.mods.isShiftDown() ? cfg.dragPixels * 3.0f : cfg.dragPixels;
+    const int next = juce::jlimit(cfg.minimum, cfg.maximum,
+                                  dragStartValue_ + static_cast<int>(std::lround(dy / px)));
+    if (next != value_) {
+        moved_ = true;
+        dragging_ = true;
+        if (attachment_)
+            attachment_->setValueAsPartOfGesture(static_cast<float>(next));
+        touched();
+    }
+}
+
+void NumericFieldControl::mouseUp(const juce::MouseEvent& e)
+{
+    if (!gesture_ || e.eventComponent != this)
+        return;
+    gesture_ = false;
+    if (attachment_)
+        attachment_->endGesture();
+    const bool dragged = moved_ || dragging_;
+    dragging_ = false;
+    if (!dragged)
+        beginEdit();
+    repaint();
+}
+
+void NumericFieldControl::mouseWheelMove(const juce::MouseEvent& e,
+                                         const juce::MouseWheelDetails& wheel)
+{
+    if (editor_.isVisible() || e.eventComponent != this || wheel.deltaY == 0.0f)
+        return;
+    const auto cfg = config();
+    const int next = juce::jlimit(cfg.minimum, cfg.maximum,
+                                  value_ + (wheel.deltaY > 0.0f ? 1 : -1));
+    if (next != value_ && attachment_)
+        attachment_->setValueAsCompleteGesture(static_cast<float>(next));
+    touched();
+}
+
+/* ------------------------------------------------------------ SegmentedControl */
+
+SegmentedControl::SegmentedControl(ControlContext& context, const ui::Control& spec)
+    : ParamControl(context, spec, false)
+{
+    removeMouseListener(this);
+    setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    start();
+}
+
+juce::Rectangle<int> SegmentedControl::fieldArea() const
+{
+    return {3, 13, juce::jmax(0, getWidth() - 6), segmentSet(spec_.id).grid ? 30 : 26};
+}
+
+int SegmentedControl::selectedIndex() const
+{
+    const auto set = segmentSet(spec_.id);
+    if (set.count <= 0)
+        return -1;
+    const juce::String id(spec_.id);
+    if (id == "p035")
+        return value_ > 0 ? 1 : 0;
+    if (id == "p102")
+        return value_ > 2 ? 0 : juce::jlimit(0, 2, value_);
+    return juce::jlimit(0, set.count - 1, value_);
+}
+
+void SegmentedControl::paint(juce::Graphics& g)
+{
+    ParamControl::paint(g);
+    const auto set = segmentSet(spec_.id);
+    if (set.count <= 0)
+        return;
+
+    const auto area = fieldArea();
+    const int selected = selectedIndex();
+    const float fontHeight = set.grid ? 7.0f : 8.0f;
+    for (int i = 0; i < set.count; ++i) {
+        const int col = set.grid ? i % 2 : i;
+        const int row = set.grid ? i / 2 : 0;
+        const int cols = set.grid ? 2 : set.count;
+        const int rows = set.grid ? 2 : 1;
+        const auto cell = juce::Rectangle<int>(
+            area.getX() + col * area.getWidth() / cols,
+            area.getY() + row * area.getHeight() / rows,
+            area.getWidth() / cols,
+            area.getHeight() / rows).reduced(1);
+
+        const bool on = i == selected;
+        g.setColour(LF::colour(on ? palette().accent : palette().well));
+        g.fillRoundedRectangle(cell.toFloat(), 2.0f);
+        g.setColour(LF::colour(on ? palette().accent
+                                  : hot_ ? palette().knobRimHot : palette().wellLine));
+        g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
+        g.setColour(LF::colour(on ? palette().lcd : palette().label));
+        g.setFont(LF::font(fontHeight, LF::bold, 0.01f));
+        g.drawText(set.options[i].text, cell, juce::Justification::centred, false);
+    }
+}
+
+void SegmentedControl::mouseDown(const juce::MouseEvent& e)
+{
+    if (!e.mods.isLeftButtonDown())
+        return;
+    const auto set = segmentSet(spec_.id);
+    if (set.count <= 0)
+        return;
+    const auto area = fieldArea();
+    const auto p = e.getPosition();
+    if (!area.contains(p))
+        return;
+
+    int index = -1;
+    if (set.grid) {
+        const int col = juce::jlimit(0, 1, (p.x - area.getX()) * 2 / juce::jmax(1, area.getWidth()));
+        const int row = juce::jlimit(0, 1, (p.y - area.getY()) * 2 / juce::jmax(1, area.getHeight()));
+        index = row * 2 + col;
+    } else {
+        index = juce::jlimit(0, set.count - 1,
+                             (p.x - area.getX()) * set.count / juce::jmax(1, area.getWidth()));
+    }
+    if (index < 0 || index >= set.count)
+        return;
+    if (attachment_)
+        attachment_->setValueAsCompleteGesture(static_cast<float>(set.options[index].value));
+    touched();
 }
 
 /* ------------------------------------------------------------ ComboControl */
@@ -337,7 +695,15 @@ AmountControl::AmountControl(ControlContext& context, const ui::Control& spec, i
     slider_.onValueChange = [this] {
         if (updating_ || !attachment_)
             return;
-        const float v = static_cast<float>(slider_.getValue());
+        float v = static_cast<float>(slider_.getValue());
+        if (dragging_ && std::abs(v - 64.0f) <= 2.0f) {
+            v = 64.0f;
+            if (slider_.getValue() != 64.0) {
+                updating_ = true;
+                slider_.setValue(64.0, juce::dontSendNotification);
+                updating_ = false;
+            }
+        }
         if (dragging_)
             attachment_->setValueAsPartOfGesture(v);
         else
@@ -370,6 +736,14 @@ void AmountControl::paint(juce::Graphics& g)
 
 std::unique_ptr<ParamControl> makeControl(ControlContext& context, const ui::Control& spec, bool small)
 {
+    const juce::String id(spec.id);
+    if (isWaveDropdownId(id))
+        return std::make_unique<ComboControl>(context, spec);
+    if (isNumericFieldId(id))
+        return std::make_unique<NumericFieldControl>(context, spec, small);
+    if (isSegmentedId(id))
+        return std::make_unique<SegmentedControl>(context, spec);
+
     switch (spec.type) {
     case ui::Ctl::combo:
         return std::make_unique<ComboControl>(context, spec);

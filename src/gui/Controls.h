@@ -2,9 +2,10 @@
 /* The editor's controls, each bound to one parameter through a
  * juce::ParameterAttachment: a knob (with its value beside it for knobv), a
  * combo (a patch byte that can carry a shimmer route offers SHIM AMT / SHIM
- * MOD too), an LED toggle, and the matrix's amount slider.  A control paints
- * its label under itself (the value while a plain knob is touched) and tells
- * the editor's display what is being edited. */
+ * MOD too), a numeric drag/type field, a segmented 2–4 state control, an LED
+ * toggle, and the matrix's amount slider.  A control paints its label under
+ * itself (the value while a plain knob is touched) and tells the editor's
+ * display what is being edited. */
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -77,6 +78,54 @@ private:
 
     juce::Slider slider_;
     bool updating_ = false;
+};
+
+/* A numeric readout field: drag up/down to change, wheel to step, click to
+ * type a new value.  Used for VOICES, POLY, PATTERN, OCTAVES and TEMPO. */
+class NumericFieldControl final : public ParamControl {
+public:
+    NumericFieldControl(ControlContext& context, const ui::Control& spec, bool small);
+
+    void refresh() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+private:
+    struct Config {
+        int minimum = 0;
+        int maximum = 127;
+        float dragPixels = 1.0f;
+    };
+
+    Config config() const;
+    juce::Rectangle<int> fieldArea() const;
+    juce::String displayValue() const;
+    juce::String editText() const;
+    void beginEdit();
+    void finishEdit(bool commit);
+
+    juce::TextEditor editor_;
+    int dragStartY_ = 0;
+    int dragStartValue_ = 0;
+    bool gesture_ = false;
+    bool moved_ = false;
+};
+
+/* A 2–4 state control drawn as a segmented strip or a 2x2 grid. */
+class SegmentedControl final : public ParamControl {
+public:
+    SegmentedControl(ControlContext& context, const ui::Control& spec);
+
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<int> fieldArea() const;
+    int selectedIndex() const;
 };
 
 class ComboControl final : public ParamControl {

@@ -160,14 +160,4 @@ yourself if you want the host to find it.
   size.
 - A MIDI CC mapped to a patch byte (for example CC 40 to cutoff) moves the
   control and is saved with the project.
-- Projects saved by an older build load and play as they did (they come back
-  with resampling off).
-
-## 9. Verification status
-
-The 0.1.0 release tree was built in Release with the default JUCE, VST3 and
-CLAP targets. The raw and JUCE VST3 modules both pass the Steinberg validator
-47/47, and the standalone tests plus the JUCE processor test pass.
-
-HOST BPM is tempo following only. Full host transport/bar-phase sync is not
-planned.
+- A project state saved before resampling existed loads with resampling off.
