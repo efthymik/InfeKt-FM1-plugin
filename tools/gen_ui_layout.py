@@ -123,8 +123,11 @@ def main():
     def check(c):
         cid = c.get("id")
         t = c.get("t", "knob")
+        t2 = c.get("t2", t)
         if t not in TYPES:
             fail(f"{cid}: unknown type {t}")
+        if t2 not in TYPES:
+            fail(f"{cid}: unknown reverb type {t2}")
         b = patch_byte(cid)
         if b is None and cid not in SPECIAL_IDS:
             fail(f"unknown control id {cid}")
@@ -141,8 +144,9 @@ def main():
     # ---- normalise the tree: defaults filled in -------------------------
     def norm_control(c, small):
         t = c.get("t", "knob")
+        t2 = c.get("t2", t)
         out = {
-            "id": c["id"], "l": c["l"], "t": t,
+            "id": c["id"], "l": c["l"], "t": t, "t2": t2,
             "n": c.get("n", c["l"]), "alt": c.get("alt", ""),
             "w": c.get("w", SMALL_W if small else DEFAULT_W[t]),
             "span": c.get("span", 1), "ctx": c.get("ctx", ""),
@@ -256,6 +260,7 @@ def main():
     L.append("    const char* name;    /* the display's name */")
     L.append("    const char* alt;     /* the label in a reverb mode (\"\" none) */")
     L.append("    Ctl type;")
+    L.append("    Ctl type2;           /* the type in a reverb mode (the same, unless dual) */")
     L.append("    int width;")
     L.append("    int span;            /* grid columns */")
     L.append("    Ctx ctx;")
@@ -285,7 +290,7 @@ def main():
     L.append("inline constexpr Control kControls[] = {")
     for c in controls:
         L.append(f"    {{{cstr(c['id'])}, {cstr(c['l'])}, {cstr(c['n'])}, {cstr(c['alt'])}, "
-                 f"{TYPE_ENUM[c['t']]}, {c['w']}, {c['span']}, {CTX_ENUM[c['ctx']]}}},")
+                 f"{TYPE_ENUM[c['t']]}, {TYPE_ENUM[c['t2']]}, {c['w']}, {c['span']}, {CTX_ENUM[c['ctx']]}}},")
     L.append("};")
     L.append("")
     L.append("inline constexpr Row kRows[] = {")

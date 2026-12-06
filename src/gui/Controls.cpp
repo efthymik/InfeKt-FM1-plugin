@@ -646,6 +646,49 @@ void ComboControl::paint(juce::Graphics& g)
         ParamControl::paint(g);
 }
 
+/* ------------------------------------------------------------ ContextControl */
+
+ContextControl::ContextControl(ControlContext& context, const ui::Control& spec, bool small)
+    : ParamControl(context, spec, small),
+      delaySpec_(spec),
+      reverbSpec_(spec)
+{
+    /* the children bind the same parameter; their specs carry the type and
+     * the mode's label, while the outer slot only holds the geometry */
+    delaySpec_.type = spec.type;
+    delaySpec_.type2 = spec.type;
+    delaySpec_.ctx = ui::Ctx::none;
+    reverbSpec_.type = spec.type2;
+    reverbSpec_.type2 = spec.type2;
+    reverbSpec_.ctx = ui::Ctx::none;
+
+    delay_ = std::make_unique<ComboControl>(context, delaySpec_);
+    reverb_ = std::make_unique<KnobControl>(context, reverbSpec_, small);
+    addAndMakeVisible(*delay_);
+    addAndMakeVisible(*reverb_);
+    setInterceptsMouseClicks(false, true);
+    removeMouseListener(this);          /* the children report their own value */
+    refresh();
+}
+
+void ContextControl::refresh()
+{
+    ParamControl::refresh();
+    const bool rev = reverb();
+    delay_->setVisible(!rev);
+    reverb_->setVisible(rev);
+    delay_->refresh();
+    reverb_->refresh();
+}
+
+void ContextControl::resized()
+{
+    delay_->setBounds(getLocalBounds());
+    reverb_->setBounds(getLocalBounds());
+}
+
+void ContextControl::paint(juce::Graphics&) {}
+
 /* ------------------------------------------------------------ ToggleControl */
 
 ToggleControl::ToggleControl(ControlContext& context, const ui::Control& spec)
@@ -737,6 +780,8 @@ void AmountControl::paint(juce::Graphics& g)
 std::unique_ptr<ParamControl> makeControl(ControlContext& context, const ui::Control& spec, bool small)
 {
     const juce::String id(spec.id);
+    if (spec.type2 != spec.type)
+        return std::make_unique<ContextControl>(context, spec, small);
     if (isWaveDropdownId(id))
         return std::make_unique<ComboControl>(context, spec);
     if (isNumericFieldId(id))

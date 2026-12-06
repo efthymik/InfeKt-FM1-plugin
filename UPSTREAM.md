@@ -3,17 +3,19 @@
 Engine source: InfeKt-FM1 by J0KERPACK.
 
 - Repository: https://github.com/j0kerpack/InfeKt-FM1
-- Engine source commit copied: `60c2af418217a6815f2a478ac4023113535ad840`
-- Repository HEAD at copy time: `59faccf8da638added839c959cde0bd3ea1e256f`
+- Engine source commit copied: `2b777c51f5ad9d3e492b02414d5b18299b7b9b5c` (InfeKt-FM1 1.26.0)
+- Repository HEAD at copy time: `56f1bfab5c75848736f7207c79193feed5725bfa`
 - Engine directory: `firmware/cleaner/engine/`
 - Licence: GPL-3.0-only, with the additional permission in `LICENSE-ADDITIONAL-PERMISSION.md`
 
-The files in `src/engine/` are a copy of the upstream engine with one structural change: every
+The files in `src/engine/` are the upstream 1.26 engine with one structural change: every
 mutable value the upstream keeps in file-scope or function-local statics now lives in the engine
 instance (`sy_synth`), and the public entry points take that instance explicitly. This is what lets
-any number of plugin instances run side by side. The only functional addition is
-`sy_set_max_voices` (the MAX VOICES limit). The engine arithmetic and tables are untouched; the INIT
-patch and the reverb path render bit-identically to the upstream single-part build (see README).
+any number of plugin instances run side by side. The plugin keeps its runtime options
+(`OSC CLEAN`, `REV FULL`, `FILT SMOOTH`, `MAX VOICES`) and the host-BPM adapter; the engine
+arithmetic and tables are the 1.26 ones. The `tests/oracle/` harness renders the plugin engine and
+the upstream engine from the same scenarios and compares raw float samples; the accepted corpus is
+bit-identical at 44.1 kHz with `SY_OPT=0` and `SY_OSC_CLEAN=0`.
 
 VST3 SDK:
 

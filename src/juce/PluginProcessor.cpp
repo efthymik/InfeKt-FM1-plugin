@@ -29,6 +29,16 @@ void appendMidiEvents(const juce::MidiBuffer& midi,
     for (const auto metadata : midi) {
         if (out.size() == out.capacity())
             break;
+        /* Only the short channel messages below are used.  Check the raw
+         * status before constructing a MidiMessage: a SysEx message's
+         * MidiMessage owns heap storage, and the audio thread must not
+         * allocate. */
+        if (metadata.numBytes < 2 || metadata.numBytes > 3 || metadata.data == nullptr)
+            continue;
+        const uint8_t status = static_cast<uint8_t>(metadata.data[0] & 0xF0);
+        if (status != 0x90 && status != 0x80 && status != 0xB0
+            && status != 0xE0 && status != 0xD0 && status != 0xA0)
+            continue;
         const auto message = metadata.getMessage();
         const int channel = juce::jlimit(0, 15, message.getChannel() - 1);
         MidiEvent event;
@@ -255,14 +265,16 @@ void InfektJuceProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     appendMidiEvents(midiMessages, events);
 
     double hostBpm = 0.0;
-    if (auto* playHead = getPlayHead()) {
-        if (const auto position = playHead->getPosition()) {
-            if (const auto bpm = position->getBpm())
-                hostBpm = *bpm;
+    const bool bpmSync = hostBpmSync_.load(std::memory_order_relaxed);
+    if (bpmSync) {
+        if (auto* playHead = getPlayHead()) {
+            if (const auto position = playHead->getPosition()) {
+                if (const auto bpm = position->getBpm())
+                    hostBpm = *bpm;
+            }
         }
     }
-    host_.setHostTempo(hostBpm, hostBpmSync_.load(std::memory_order_relaxed)
-                                       && hostBpm > 0.0);
+    host_.setHostTempo(hostBpm, bpmSync && hostBpm > 0.0);
 
     host_.process(inL, inR,
                   buffer.getWritePointer(0), buffer.getWritePointer(1),

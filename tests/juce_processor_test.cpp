@@ -725,6 +725,20 @@ int main()
               "OSC WAVE dropdown starts at SINE and ends at WAVE 64");
     }
 
+    {
+        /* p118 is the delay LFO SHAPE combo and the reverb DAMPING knob */
+        check(infekt::gui::formatValue("p118", 2, false) == "SAW",
+              "delay p118 keeps the LFO shape names");
+        check(infekt::gui::formatValue("p118", 100, false) == "RAW 100",
+              "delay p118 exposes the raw shape range");
+        check(infekt::gui::formatValue("p118", 100, true) == "100",
+              "reverb p118 formats the full damping range");
+        check(infekt::gui::knobMaximum("p118", true) == 127,
+              "reverb p118 damping knob travels 0..127");
+        check(infekt::gui::comboEntries("p118", 0, false).size() == 8,
+              "delay p118 combo keeps the 0..7 shape list");
+    }
+
     infekt::InfektJuceProcessor processor;
     processor.prepareToPlay(44100.0, 128);
 
@@ -830,6 +844,29 @@ int main()
             check(infektEditor->currentPage() == page, "page selection");
             check(snapshot(kPages[page], 1120, 620), "page snapshot");
         }
+
+        /* the delay / reverb slot: p118 is the LFO SHAPE combo in a delay
+         * mode and the DAMPING knob in a reverb mode */
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(1.0f / 127.0f);
+        if (auto* p118 = processor.parameters().getParameter("p118"))
+            p118->setValueNotifyingHost(2.0f / 127.0f);
+        infektEditor->showPage(2);
+        check(snapshot("infekt_page_fx_delay.png", 1120, 620),
+              "delay effects snapshot");
+
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(2.0f / 127.0f);
+        if (auto* p118 = processor.parameters().getParameter("p118"))
+            p118->setValueNotifyingHost(100.0f / 127.0f);
+        infektEditor->showPage(2);
+        check(snapshot("infekt_page_fx_reverb.png", 1120, 620),
+              "reverb effects snapshot");
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(0.0f);
+        if (auto* p118 = processor.parameters().getParameter("p118"))
+            p118->setValueNotifyingHost(0.0f);
+        infektEditor->showPage(2);
 
         infektEditor->requestShowRawBytes();
         infektEditor->confirmShowRawBytes();

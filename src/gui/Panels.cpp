@@ -153,8 +153,9 @@ MatrixSection::MatrixSection(ControlContext& context, int section)
         for (int k = 0; k < 3; ++k) {
             slot.ids[k] = patchId(bytes[k]);
             slot.names[k] = "MATRIX " + juce::String(def.slot) + " " + kParts[k];
+            const ui::Ctl type = k == 2 ? ui::Ctl::knob : ui::Ctl::combo;
             slot.specs[k] = ui::Control{slot.ids[k].toRawUTF8(), kParts[k], slot.names[k].toRawUTF8(), "",
-                                        k == 2 ? ui::Ctl::knob : ui::Ctl::combo, 0, 1, ui::Ctx::none};
+                                        type, type, 0, 1, ui::Ctx::none};
         }
         if (def.sharedSource) {
             if (auto* p = context_.state.getParameter(slot.ids[0])) {

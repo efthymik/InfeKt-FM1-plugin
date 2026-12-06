@@ -36,11 +36,20 @@ const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const isReverb = () => state.p112 >= 2 && state.p112 <= 4;
 const byteOf = id => (/^p\d{3}$/.test(id) ? +id.slice(1) : -1);
 const metaOf = b => D.meta[b] || { k: "NUM", e: null, m: 0 };
-function kindOf(b) { return b === 117 ? (isReverb() ? "ROOM" : "NUM") : metaOf(b).k; }
-function enumOf(b) { return b === 117 ? null : metaOf(b).e; }
+function kindOf(b) {
+  if (b === 117) return isReverb() ? "ROOM" : "NUM";
+  if (b === 118) return isReverb() ? "NUM" : metaOf(b).k;   /* (SHAPE in a delay, DAMPING in a reverb) */
+  return metaOf(b).k;
+}
+function enumOf(b) {
+  if (b === 117) return null;
+  if (b === 118 && isReverb()) return null;
+  return metaOf(b).e;
+}
 function uiMaxOf(b) {
   const k = kindOf(b), m = metaOf(b).m;
   if (b === 117) return isReverb() ? 3 : 127;
+  if (b === 118) return isReverb() ? 127 : (m || 7);
   if (k === "ROOM" || k === "PLUS1") return m || 3;
   if (k === "UNI") return m || 15;
   return 127;
@@ -348,7 +357,93 @@ function openPicker(c, anchor) {
   document.addEventListener("keydown", pickerKey);
 }
 
+
+/* p118 is the delay LFO shape combo in delay modes and the reverb damping
+ * knob in reverb modes.  Both live in the same slot; the mode picks one. */
+function dampingControl(c, x, y, w, h, small) {
+  const root = box("ctl", x, y, w, h);
+  const labelH = small ? 13 : 15, labelY = small ? 34 : 48, size = small ? M.fSmallLabel : M.fLabel;
+  const label = text(c.l, 0, labelY, w, labelH, { size, color: T.label, align: "c", track: 0.02 }, root);
+  let hot = false, drag = false;
+  const relabel = () => {
+    const showValue = isReverb() && (hot || drag);
+    label.textContent = showValue ? fmt(c.id, state[c.id]) : labelOf(c);
+    label.style.color = hot || drag ? T.labelHot : T.label;
+  };
+
+  const delayBody = box("", 0, 0, w, h, root);
+  const reverbBody = box("", 0, 0, w, h, root);
+
+  const sel = box("combo", 3, 13, w - 6, M.comboH, delayBody, "select");
+  sel.style.fontSize = M.fCombo + "px";
+  const rebuildDelay = () => {
+    sel.innerHTML = "";
+    for (const [v, t] of comboEntries(c.id)) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+    sel.value = comboValue(c.id);
+  };
+  sel.addEventListener("change", () => { comboSet(c.id, sel.value); showParam(c); });
+  const arrow = document.createElementNS(NS, "svg");
+  arrow.setAttribute("width", 8); arrow.setAttribute("height", 5);
+  Object.assign(arrow.style, { position: "absolute", left: w - 3 - 13 + "px", top: 13 + 9 + "px", pointerEvents: "none" });
+  svgEl("path", { d: "M0.5 0.5 L4 4 L7.5 0.5", stroke: T.arrow, "stroke-width": 1.4, fill: "none" }, arrow);
+  delayBody.appendChild(arrow);
+
+  const ks = small ? M.smallKnob : M.knob;
+  const kx = 4, ky = small ? 2 : 4;
+  const k = knob(reverbBody, kx, ky, ks, false);
+  const readout = text("", 48, 16, w - 50, 16, { size: M.fValue, color: T.value }, reverbBody);
+  const redrawKnob = () => {
+    const r = knobRange(c.id), v = Math.max(r.min, Math.min(r.max, state[c.id]));
+    const n = (v - r.min) / (r.max - r.min || 1);
+    k.draw(n, A0, hot || drag);
+    readout.textContent = fmt(c.id, state[c.id]);
+  };
+  let startY = 0, startV = 0, moved = false, suppressClick = false, clickTimer = 0;
+  k.el.addEventListener("pointerdown", e => {
+    k.el.setPointerCapture(e.pointerId);
+    drag = true; moved = false; suppressClick = false;
+    startY = e.clientY; startV = state[c.id];
+    redraw(); showParam(c);
+  });
+  k.el.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (Math.abs(e.clientY - startY) > 2) moved = true;
+    const r = knobRange(c.id), px = e.shiftKey ? 800 : 200;
+    let nv = startV + (startY - e.clientY) / px * (r.max - r.min);
+    nv = Math.max(r.min, Math.min(r.max, nv));
+    set(c.id, nv);
+    showParam(c);
+  });
+  const end = () => { suppressClick = moved; drag = false; redraw(); };
+  k.el.addEventListener("pointerup", end);
+  k.el.addEventListener("pointercancel", end);
+  k.el.addEventListener("dblclick", () => { clearTimeout(clickTimer); set(c.id, defaults[c.id]); showParam(c); });
+  k.el.addEventListener("wheel", e => {
+    e.preventDefault();
+    const r = knobRange(c.id);
+    let nv = state[c.id] + (e.deltaY < 0 ? 1 : -1);
+    nv = Math.max(r.min, Math.min(r.max, nv));
+    set(c.id, nv); showParam(c);
+  }, { passive: false });
+
+  const redraw = () => {
+    const rev = isReverb();
+    delayBody.style.display = rev ? "none" : "";
+    reverbBody.style.display = rev ? "" : "none";
+    if (rev) redrawKnob(); else rebuildDelay();
+    relabel();
+  };
+  root.addEventListener("mouseenter", () => { hot = true; redraw(); showParam(c); });
+  root.addEventListener("mouseleave", () => { hot = false; redraw(); });
+  on(c.id, redraw);
+  on("p112", redraw);
+  redraw();
+  labels.push({ c, label, w });
+  return root;
+}
+
 function control(c, x, y, w, h, small) {
+  if (c.id === "p118") return dampingControl(c, x, y, w, h, small);
   const root = box("ctl", x, y, w, h);
   const labelH = small ? 13 : 15, labelY = small ? 34 : 48, size = small ? M.fSmallLabel : M.fLabel;
   const label = text(c.l, 0, labelY, w, labelH, { size, color: T.label, align: "c", track: 0.02 }, root);

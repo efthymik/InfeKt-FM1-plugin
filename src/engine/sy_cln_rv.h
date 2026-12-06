@@ -196,6 +196,7 @@ typedef struct {
                                          * reverb's LFO not */
     uint8_t arm;                         /* (hyb_rv_arm) 1: sy_fx_render puts the block's output peak into opk */
     float opk;                          /* (hyb_rv_opk) that peak (RVF_GATE) */
+    uint8_t why;                         /* (hyb_rv_why) its last 0's cause (diagnostic; sy_cln_rv.c) */
 } sy_rv_t;
 
 int hyb_rv_run(struct sy_synth *s, const uint8_t *patch, int mode, float *l, float *r, float dry, float wet, float gin);

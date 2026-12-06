@@ -358,6 +358,61 @@ target_compile_definitions(infekt_multi_instance_test PRIVATE
 )
 target_link_libraries(infekt_multi_instance_test PRIVATE infekt_patch infekt_engine)
 
+find_package(Threads REQUIRED)
+add_executable(infekt_concurrent_instance_test tests/concurrent_instance_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_concurrent_instance_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_concurrent_instance_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_concurrent_instance_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_concurrent_instance_test PRIVATE infekt_patch infekt_engine Threads::Threads)
+
+add_executable(infekt_host_path_test tests/host_path_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_host_path_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_host_path_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_host_path_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_host_path_test PRIVATE infekt_patch infekt_engine)
+
+add_executable(infekt_allocation_test tests/allocation_test.cpp
+    src/host/engine_host.cpp)
+target_include_directories(infekt_allocation_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+    ${INFEKT_ENGINE_DIR}
+)
+target_compile_features(infekt_allocation_test PRIVATE cxx_std_17)
+target_compile_definitions(infekt_allocation_test PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+)
+target_link_libraries(infekt_allocation_test PRIVATE infekt_patch infekt_engine)
+
 add_executable(infekt_events_test tests/events_test.cpp
     src/host/engine_host.cpp)
 target_include_directories(infekt_events_test PRIVATE
@@ -476,6 +531,65 @@ target_compile_definitions(infekt_factory_plugin_test PRIVATE
     SY_UNI_CAP
 )
 target_link_libraries(infekt_factory_plugin_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+
+# The 1.26 oracle comparison: one scenario renderer built against the plugin
+# engine (here) and against the read-only upstream sources (tests/oracle/
+# run_oracle.sh), plus the corpus generator.  Not part of the plugin.
+add_executable(infekt_oracle_cli tests/oracle/engine_cli.c)
+target_include_directories(infekt_oracle_cli PRIVATE ${INFEKT_ENGINE_DIR})
+target_compile_definitions(infekt_oracle_cli PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+    INFEKT_ENGINE_HAS_XCLK_UL=1
+    INFEKT_ENGINE_HAS_XCLK_PW=1
+)
+target_compile_options(infekt_oracle_cli PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang>:-ffp-contract=off -fno-fast-math -fno-math-errno>
+)
+target_link_libraries(infekt_oracle_cli PRIVATE infekt_engine)
+
+# The same renderer with the plugin engine built exactly as the oracle:
+# SY_OSC_CLEAN=0 (no runtime CLEAN share).  The release build above keeps the
+# runtime option; this target proves the strict flag match.
+add_executable(infekt_oracle_cli_osc0
+    tests/oracle/engine_cli.c
+    ${INFEKT_ENGINE_DIR}/synth.c
+    ${INFEKT_ENGINE_DIR}/sy_voice.c
+    ${INFEKT_ENGINE_DIR}/sy_tables.c
+    ${INFEKT_ENGINE_DIR}/sy_fx.c
+    ${INFEKT_ENGINE_DIR}/sy_waves.c
+    ${INFEKT_ENGINE_DIR}/sy_dist_tab.c
+    ${INFEKT_ENGINE_DIR}/sy_arp_tab.c
+    ${INFEKT_ENGINE_DIR}/sy_hyb_lfow.c
+    ${INFEKT_ENGINE_DIR}/sy_cln_rv.c
+)
+target_include_directories(infekt_oracle_cli_osc0 PRIVATE ${INFEKT_ENGINE_DIR})
+target_compile_definitions(infekt_oracle_cli_osc0 PRIVATE
+    HYB_RV_BITS=32
+    SY_MAX_VOICES=128
+    SY_DELAY_FRAMES=32768
+    SY_UNI_CAP
+    SY_OSC_CLEAN=0
+    INFEKT_ENGINE_HAS_XCLK_UL=1
+    INFEKT_ENGINE_HAS_XCLK_PW=1
+)
+target_compile_options(infekt_oracle_cli_osc0 PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang>:-ffp-contract=off -fno-fast-math -fno-math-errno>
+)
+target_link_libraries(infekt_oracle_cli_osc0 PRIVATE m)
+
+add_executable(infekt_oracle_corpus tests/oracle/make_corpus.cpp)
+target_include_directories(infekt_oracle_corpus PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+)
+target_compile_features(infekt_oracle_corpus PRIVATE cxx_std_17)
+target_compile_definitions(infekt_oracle_corpus PRIVATE
+    INFEKT_FACTORY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/factory"
+)
+target_link_libraries(infekt_oracle_corpus PRIVATE infekt_patch)
 
 if(INFEKT_JUCE)
     juce_add_plugin(infekt-fm1-juce

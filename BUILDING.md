@@ -101,11 +101,22 @@ directly:
 
 ```sh
 for t in render state state_extension ab_plugin midi patch factory_render \
-         factory_plugin voices input multi_instance events resampler robustness; do
+         factory_plugin voices input multi_instance concurrent_instance host_path allocation \
+         events resampler robustness; do
     echo "== infekt_${t}_test"
     ./build/infekt_${t}_test || echo "FAILED: $t"
 done
 ```
+
+The oracle harness renders the plugin engine and the read-only upstream 1.26
+engine from the same scenarios and compares raw float samples:
+
+```sh
+tests/oracle/run_oracle.sh
+```
+
+The multi-instance tests also run under ThreadSanitizer with
+`tests/oracle/run_tsan.sh`.
 
 With the JUCE build there is also a processor test that instantiates the plugin,
 runs audio through it and renders the editor:
