@@ -24,6 +24,9 @@
 #define SY_MX_ATTR
 #endif
 
+#ifndef SPLIT_PAN
+#define SPLIT_PAN 1                     /* CLEANER: the split routing's two sides panned apart (synth.c split_pan) */
+#endif
 #define PB 128                          /* page B */
 #define REF_FS 46875.f                  /* the reference's rate: frame counts in the spec are at this rate */
 
@@ -33,6 +36,7 @@
 #define sy_work (s->work)
 #define sy_sat_lut (s->sat_lut)
 
+#define SY_BLEPX_SIGN -2.f              /* the step shape's weight (sy_hyb_blepx.h): osc 1 and 2; osc 3 sets 0 (1.26) */
 typedef struct {
     uint32_t inc;                       /* phase step (2^32 = one cycle) */
     float dtw;                          /* polyBLEP width as a share of a cycle */
@@ -44,6 +48,7 @@ typedef struct {
     const float *wt;                    /* the table level for this pitch */
     float raw;                          /* 1/G: the output with a unit fundamental (FM, ring) */
     float ring;                         /* the ring modulator's factor on this oscillator */
+    float bk;                           /* the step shape's weight for this oscillator (SY_BLEPX_SIGN; osc 3: 0) */
     float tkn, tkm, tkf;                /* (tick clock) ticks per cycle (0: not on ticks), the pulse edge's whole
                                          * ticks past the half and its fraction (the value on the edge's tick) */
 } sy_osc_t;
@@ -62,7 +67,6 @@ static inline __attribute__((always_inline)) void sy_blep_window(float dt, uint3
 
 typedef struct {
     sy_osc_t o1, o2, o3;
-    int o3_on;
     float g1, g2, g3;                   /* osc 1, 2 (balance x osc volume), osc 3 levels */
     float sub_g, sub_tri, sub_dt;       /* sub: level, triangle (1) or square (0), polyBLEP width */
     uint32_t sub_inc;
@@ -103,20 +107,30 @@ typedef struct {
     /* amp */
     float gle, gre;                     /* amp x pan at the block's end */
     int knee;                           /* the attack's end inside the block (frame), SY_BLOCK = none */
-    int expo;                           /* interpolate the gain exponentially (decay, release) */
     float gkl, gkr;                     /* the gains there */
-    int atk;                            /* the amp attack runs at the block's start: its curve sample by sample */
-    int dip;                            /* high keys: the dip filter on the oscillators (b0 b1 b2 a1 a2) */
+    float sx1[2], sx0[2];               /* filter 1's share of the left channel, filter 2's of the right: at the block's
+                                         * end, at its start (the split routing's mix, sy_voice.c split_mix) */
     float dp[5];
     float an0, al0, alen;               /* (see sy_env_t) */
     float afl, afr;                     /* amp x pan without the envelope */
-    int tk;                             /* (HYB_OSC_TICK) osc 1 and 2 run on the tick clock (sy_voice.c) */
     float tk_r;                         /* the tick clock's step per pass (two passes per sample) */
     uint32_t tk_inc1, tk_inc2;          /* the phase steps per tick: osc 1 (on its grid), osc 2 */
     float tk_ea, tk_eb;                 /* the emphasis: tk_eb x[n] - tk_ea x[n-1] */
+#if SY_OSC_CLEAN
     float co_q;                         /* (CLN_OSC) the steps' share off the clock: s->osc_clean */
-    int co_v6;                          /* (CLN_OSC) the 6-voice state (synth.c CO_V6): half the ticks, their own responses */
-    int pl_v6;                          /* the 6-voice state on the plain oscillators (sync, FM: sy_voice.c pl6) */
+#define SY_COQ(b) ((b)->co_q)
+#else
+#define SY_COQ(b) 0.f                   /* (1.26: CLEAN not built in, SY_OSC_CLEAN 0) */
+#endif
+    /* the block's flags (0 / 1), a byte each: the same values */
+    uint8_t o3_on;                      /* osc 3 runs */
+    uint8_t dip;                        /* high keys: the dip filter on the oscillators (b0 b1 b2 a1 a2) */
+    uint8_t expo;                       /* interpolate the gain exponentially (decay, release) */
+    uint8_t atk;                        /* the amp attack runs at the block's start: its curve sample by sample */
+    uint8_t sx;                         /* the split's side mix (synth.c split_pan; sy_voice.c split_mix): 0 none */
+    uint8_t tk;                         /* (HYB_OSC_TICK) osc 1 and 2 run on the tick clock (sy_voice.c) */
+    uint8_t co_v6;                      /* (CLN_OSC) the 6-voice state (synth.c CO_V6): half the ticks, their own responses */
+    uint8_t pl_v6;                      /* the 6-voice state on the plain oscillators (sync, FM: sy_voice.c pl6) */
 } sy_vblk_t;
 
 /* the amp attack sample by sample (read through the voice with a constant input): the ramp's first frame is
@@ -157,6 +171,13 @@ void sy_voice_render(sy_synth *s, sy_voice_t *v, const sy_vblk_t *b, float *out_
 extern uint32_t (*sy_prof_clock)(void);
 extern uint32_t sy_prof_v[3];           /* the first core's voices' stages this block: oscillators, filters, amp (ticks) */
 #endif
+#define XCLK_DB 0.01f                   /* (1.26) the delay's tempo follows the MIDI clock's by more than this (sy_fx.c) */
+#ifndef XCLK_DL_GLIDE
+#define XCLK_DL_GLIDE 1                 /* 1: under an external clock the delay's tempo glides to the clock's inside
+                                         * XCLK_DB (sy_fx.c fx_vals); 0: as 1.19.10-1.19.57 (held within 1 %) */
+#endif
+#define XCLK_DG 6e-4f                   /* (XCLK_DL_GLIDE) the glide's one-pole coefficient a block: a time constant of
+                                         * 1/XCLK_DG = 1,667 blocks, ~4.8 s at 344.5 blocks/s */
 #ifdef SY_CTL_RAM
 #define SY_COLD __attribute__((minsize))   /* (1.00, the firmware: the flash's code run per event or once, not per
                                          * sample, small: the same arithmetic, fewer bytes) */

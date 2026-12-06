@@ -13,6 +13,7 @@ also implements the editor's same-slot controls:
 - `ENV POL`, `SUB SHP`, `INPUT SELECT`, `ROUTING`, `LFO MODE` and `SMOOTH` are
   segmented controls.
 - `KEY BASE` remains a normal knob.
+- `LFO SHAPE` / `DAMPING` (`p118`) is the delay LFO shape combo in a delay mode and a 0–127 damping knob in a reverb mode.
 - Bipolar controls snap to centre and show a centre detent.
 
 All five pages are present: `OSC / FILTER`, `LFO / MATRIX`, `EFFECTS`,

@@ -117,6 +117,7 @@ void EngineHost::initEngine()
     synth_->uni_steal = 1;
     synth_->osc_clean = oscClean_.load(std::memory_order_relaxed) ? 1.f : 0.f;
     synth_->flt_sm = filterSmooth_.load(std::memory_order_relaxed) ? 1 : 0;
+    synth_->xclk_ul = 1;          /* host clock only: the arpeggiator never locks to MIDI clock ticks */
     const int voices = maxVoices_.load(std::memory_order_relaxed);
     sy_set_max_voices(synth_.get(), voices);
     lastMaxVoices_ = voices;
@@ -315,6 +316,7 @@ void EngineHost::applyHostTempo()
     if (!active || !std::isfinite(bpm) || bpm < kMinHostBpm || bpm > kMaxHostBpm) {
         if (lastHostTempoActive_) {
             synth_->xclk_on = 0;
+            synth_->xclk_pw = 0.f;
             lastHostTempoActive_ = false;
         }
         return;
@@ -325,6 +327,8 @@ void EngineHost::applyHostTempo()
     synth_->xclk_on = 1;
     synth_->xclk_per = framesPerTick;
     synth_->xclk_arp = framesPerTick;
+    synth_->xclk_pw = framesPerTick;
+    synth_->xclk_ul = 1;
     lastHostTempoActive_ = true;
 }
 

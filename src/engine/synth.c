@@ -85,6 +85,11 @@ enum {
     B_MX = PB + 64, B_L1_DEST = PB + 79, B_L1_AMT, B_L2_DEST, B_L2_AMT
 };
 
+/* filter 1's mode (A 51) and the saturation type (A 49) as the reference reads values above their lists. MEASURED
+ * 1.26: a mode above 7 is mode 7 (until 1.19.47 the engine took it modulo 8), a type above 14 is none. */
+#define F1M(p) ((p)[F1_MODE] > 7 ? 7 : (int)(p)[F1_MODE])
+#define SATT(p) ((p)[SAT_TYPE] >= 1 && (p)[SAT_TYPE] <= 14)
+
 /* matrix destinations -> the patch byte they move; 0 = none */
 static const uint8_t DEST[120] = {
     0, PATCH_VOL, PATCH_VOL, PAN, TRANSPOSE, PORTA, O1_SHAPE, O1_PW, O1_WAVE, O1_SEMI, O1_KF,          /* 0-10 */
@@ -130,8 +135,18 @@ static const float CLK_Q[20] = {0, 0.0625f, 0.125f, 0.25f, 0.5f, 1, 2, 0.1875f, 
 #ifndef IPH_RESET
 #define IPH_RESET 1                     /* CLEANER: the osc init phase resets the handed-over phases (synth.c note_voice) */
 #endif
+#ifndef IPH_SUB
+#define IPH_SUB 0x40000000u             /* CLEANER: the sub's phase at an osc init phase reset (B 35 = 1-127), osc 1
+                                         * at 0 (MEASURED 1.26; tools/measure/iph_sub.py) */
+#endif
 #ifndef PH2_LOCK
 #define PH2_LOCK 1                      /* CLEANER: a fresh voice's osc 2 locked to its osc 1 (synth.c ptab_take) */
+#endif
+#ifndef FRESH_LAT
+#define FRESH_LAT 1                     /* CLEANER: the fresh voices of a block on one lattice (synth.c ptab_take) */
+#endif
+#ifndef TUNE_N0
+#define TUNE_N0 15u                     /* the note counter at the start (s->notes; TUNE_STEP's note, MEASURED 1.26) */
 #endif
 #ifndef PH2_D
 #define PH2_D 0.461f                    /* (osc 2 - osc 1 read 0.455 cycle on the reference's fresh voices; 0.006 the
@@ -203,6 +218,10 @@ static void ptab_init(sy_synth *s)
     s->ptab[0].p2 = CLN_PH_FIRST1 + (uint32_t)(int32_t)(PH2_D * 4294967296.f);   /* (the first note's osc 2 as a fresh
                                          * voice's: 0.455 cycle from osc 1 on the reference, not in phase) */
 #endif
+#if FRESH_LAT
+    s->ptab[0].st = 0;                  /* (the first note's voices fresh, as any: ptab_take) */
+    s->prng[1] = 0xffffffffu;
+#endif
 }
 static void ptab_take(sy_synth *s, sy_voice_t *v)
 {
@@ -214,8 +233,10 @@ static void ptab_take(sy_synth *s, sy_voice_t *v)
         v->ph1 = s->ptab[best].p1; v->ph2 = s->ptab[best].p2; v->ph3 = s->ptab[best].p3;
         s->ptab[best].st = 0;
     } else {
+#if !FRESH_LAT
         v->ph1 = prng_draw(s); v->ph2 = prng_draw(s); v->ph3 = prng_draw(s);
-#if PH2_LOCK
+#endif
+#if PH2_LOCK && !FRESH_LAT
         /* CLEANER: a fresh voice's osc 1 and 2 (measured, black box: the fresh voices of an 8-key chord and a unison
          * note; bass/fresh.py, orel.py, PROVENANCE 11): each fresh voice PH_STEP cycle on from the one before, from
          * the first note's (osc 2 against osc 1 an octave up / down: -0.38 a voice, two octaves down -0.14: both
@@ -224,6 +245,25 @@ static void ptab_take(sy_synth *s, sy_voice_t *v)
         s->prng[1] += (uint32_t)(PH_STEP * 4294967296.f);
         v->ph1 = CLN_PH_FIRST1 + s->prng[1];
         v->ph2 = v->ph1 + (uint32_t)(int32_t)(PH2_D * 4294967296.f);
+#endif
+#if FRESH_LAT
+        /* CLEANER 1.26 (measured, black box: tools/measure/fresh_ph.py): the fresh voices started in one block lie
+         * on a lattice, voice k at P + k S, osc 2 and osc 3 each a fixed offset from osc 1; here drawn from a hash
+         * of the block (ASSUMPTION: uniform, the offsets alike for every voice of the block) */
+        {
+            uint32_t bl = s->block, k, h[4];
+            int i;
+            if (s->prng[1] >> 8 != (bl & 0xffffffu)) s->prng[1] = bl << 8;   /* (the block's first fresh voice) */
+            k = s->prng[1]++ & 0xffu;
+            for (i = 0; i < 4; i++) {
+                uint32_t x = (bl + 0x632BE5ABu * (uint32_t)(i + 1)) * 0x9E3779B1u;
+                x ^= x >> 15; x *= 0x2C1B3C6Du; x ^= x >> 12; x *= 0x297A2D39u; x ^= x >> 15;
+                h[i] = x;
+            }
+            v->ph1 = h[0] + k * h[1];
+            v->ph2 = v->ph1 + h[2];
+            v->ph3 = v->ph1 + h[3];
+        }
 #endif
     }
     v->used = 1;
@@ -340,6 +380,20 @@ SY_COLD void sy_init(sy_synth *s, float fs)
     s->bc_c.punch = -1;
     s->dw_seed_c = 0x6C8E9CF5u;
     s->insel_z_c = 1;
+    /* the 1.26 fields: the host's clock adapter fills xclk_per / xclk_arp / xclk_pw and sets xclk_ul; the rest
+     * starts 0 as 1.26's zeroed sy_synth. */
+    s->notes = TUNE_N0;
+    s->xclk_wf = 0.f;
+    s->xclk_pw = 0.f;
+    s->dl_bpm = 0.f;
+    s->rv_bpm = 0.f;
+    s->xclk_ul = 0;
+    s->xclk_wk = s->xclk_wl = 0;
+    s->xclk_lf = s->xclk_lw = s->xclk_lp = s->xclk_ls = 0;
+    s->fx_age = 0;
+    s->fx_why = 0;
+    s->fx_wakes = 0;
+    s->rv.why = 0;
     sy_tables_init(s);
     ptab_init(s);
     for (i = 0; i < SY_NV(s); i++) s->v[i].rng = 0x9E3779B9u * (uint32_t)(i + 1);
@@ -410,13 +464,19 @@ int sy_waves_rebuild(sy_synth *s, int id)
  * stored bytes have no effect; a controller moving one afterwards does act). Bit-identical renders against the
  * reference after this table on every patch of a version 0-2 bank; version 5 and above (the factory banks: 7) load as
  * stored. {highest version it applies to, byte, value} */
+#ifndef OLD_V56
+#define OLD_V56 1                       /* CLEANER: versions 5 and 6 load without the EQ's gains and matrix slots 4-6 */
+#endif
+/* MEASURED 1.26 (tools/measure/mx_rand.py vers): a patch of version 5 or 6 loads with the EQ's three gains (B 92, 95,
+ * 96) at 64 and matrix slots 4-6 off; every other byte of this table as stored. */
+#define V56 (OLD_V56 ? 6 : 4)
 static const uint8_t OLD_FIX[][3] = {
     {4, 38, 0},         {4, 39, 64},        {4, 112, 1},        {4, 119, 64},       /* ring mod, noise colour, delay mode, colour */
     {4, PB + 2, 0},     {4, PB + 5, 64},    {4, PB + 34, 0},    {4, PB + 41, 0},    /* arp pattern, note length, FM mode, osc 3 */
     {4, PB + 58, 0},                                                                /* B 58 */
-    {4, PB + 80, 64},   {4, PB + 82, 64},   {4, PB + 85, 0},    {4, PB + 92, 64},   /* LFO 1/2 assign amounts, phaser, EQ */
-    {4, PB + 95, 64},   {4, PB + 96, 64},   {4, PB + 97, 0},    {4, PB + 99, 0},    /* EQ, boost, input ring modulator */
-    {4, PB + 103, 0},   {4, PB + 106, 0},   {4, PB + 109, 0},                       /* matrix slots 4-6 */
+    {4, PB + 80, 64},   {4, PB + 82, 64},   {4, PB + 85, 0},    {V56, PB + 92, 64}, /* LFO 1/2 assign amounts, phaser, EQ */
+    {V56, PB + 95, 64}, {V56, PB + 96, 64}, {4, PB + 97, 0},    {4, PB + 99, 0},    /* EQ, boost, input ring modulator */
+    {V56, PB + 103, 0}, {V56, PB + 106, 0}, {V56, PB + 109, 0},                     /* matrix slots 4-6 */
     {1, 109, 64},                                                                   /* chorus feedback */
     {0, PB + 13, 0},    {0, PB + 16, 57},   {0, PB + 18, 0},    {0, PB + 19, 0},    /* LFO 3 fade, tempo, LFO 1/2 clock */
     {0, PB + 20, 0},    {0, PB + 33, 36}};                                          /* delay clock, filter keytrack base */
@@ -540,6 +600,8 @@ static SY_COLD __attribute__((noinline)) int flt_glide(sy_synth *s)   /* one blo
 }
 
 static void arp_switch(sy_synth *s, int on);
+SY_COLD static void ped_release(sy_synth *s);
+#define ARP_HOLD_ON(s) ((s)->patch[B_ARP] && (s)->patch[B_ARP_HOLD])   /* (1.26: ARP HOLD acts, see ped_release) */
 #ifdef SY_UNI_CAP
 static SY_COLD void uni_live(sy_synth *s);
 #ifndef UNI_LIVE
@@ -552,6 +614,8 @@ SY_COLD void sy_set_param(sy_synth *s, int i, int val)
     if (i < 0 || i > 255) return;
     if (val < 0) val = 0;
     if (val > 127) val = 127;
+    if ((i == B_ARP || i == B_ARP_HOLD) && !val && ARP_HOLD_ON(s) && !s->sustain_hold) ped_release(s);   /* (1.26:
+                                         * ARP HOLD or the arpeggiator off: the latched keys go) */
     if (i == B_ARP && !val != !s->patch[B_ARP]) arp_switch(s, val);
 #ifdef SY_UNI_CAP
     if (UNI_LIVE && i == UNISON && val != s->patch[UNISON]) { s->patch[i] = (uint8_t)val; uni_live(s); live = 1; }
@@ -732,11 +796,11 @@ static void lfo_trigger(sy_lfo_t *l)
 static SY_NSL int patch_poly(const sy_synth *s)
 {
     const uint8_t *p = s->patch;
-    int analog = p[F1_MODE] == 5 || p[F1_MODE] == 7, o2 = p[OSC_BAL] > 0 || p[RING_VOL] > 0, n;
+    int analog = F1M(p) == 5 || F1M(p) == 7, o2 = p[OSC_BAL] > 0 || p[RING_VOL] > 0, n;
     float c = analog ? 0.0488f : 0.0310f, b = (p[112] >= 2 && p[112] <= 4) ? 0.95f : 1.f;   /* (the reverb modes 2-4, at any send) */
     if (o2) c += 0.0055f;
     if (p[RING_VOL]) c += 0.0028f;
-    if (p[SAT_TYPE]) c += 0.0026f;
+    if (SATT(p)) c += 0.0026f;
     if (p[NOISE_VOL]) c += 0.0026f;
     if (p[ROUTE] == 1) c += 0.0026f;
     if (p[ROUTE] == 3) c += analog ? 0.0157f : 0.0015f;
@@ -744,42 +808,62 @@ static SY_NSL int patch_poly(const sy_synth *s)
     return n < 1 ? 1 : n;
 }
 
-/* CLEANER: the 6-voice state (VC6_GAIN, CO_V6) is on with 6 voices or more, or earlier when the part's load reaches
- * V6_L (measured, black box: PROVENANCE 9g; one audible voice with k silent companions, the reference's
- * audio alone): a voice's cost in units, 3 plus 2 for each of osc 2 heard (as patch_poly), routing 1, a saturation
- * type, a matrix slot with a voice's source (19 and up: the envelopes, the LFOs, velocity, keyfollow, the constant;
- * pitch bend, pressure and the controllers cost nothing), the noise, the ring modulator, osc 3, and 7 for the analog
- * filter modes, times the voices on; plus 13 for the reverb (modes 2-4), 8 for the EQ (a band away from 64 or the
- * boost) and V6_PH for the phaser (its mix above 0; read between 9.5 and 10.5). The units are one solution with
- * the largest margin (2.75 %) that orders the thresholds read (2-6 voices); noise, ring and osc 3 were seen to cost
- * (one reading each), their 2 is an ASSUMPTION, as are routing 2 (0) and part B's load (its own). Filter 1's mode 6
- * (bypass) and routing 3 (split) never take the state (init saw and a test patch, 1-14 voices: neither the darker highs nor the gain) */
+/* CLEANER: the 6-voice state (VC6_GAIN, CO_V6) is on with 6 voices or more (releases included, until they end; unison
+ * voices count as voices), or earlier when the part's load reaches V6_L (1.26, measured, black box: PROVENANCE 9g;
+ * tools/measure/osc/v6load.py: one audible voice with k silent companions, the onset read from the persistent step of
+ * the 6.3-12.7 kHz bands or of their tilt against 0.9-2.6 kHz; 428 clear readings). On and off at once (within 21 ms),
+ * no hysteresis. The load: per voice V6_B plus the units below, times the voices on, plus the part's units. The units:
+ * the linear program with the least total violation (margin 2 % of V6_L) over those readings: 347 exact, 71 one step
+ * off, 10 more. ASSUMPTION: the units are one solution of an underdetermined program: the small ones (osc 1's shapes
+ * 0-63, a slot to destination 22, the EQ per band, the ring) are loosely bound by the readings. Filter 1's mode 6
+ * (bypass) and routing 3 (split) never take the state (1-6 voices, every reading) */
 #ifndef V6_L
-#define V6_L 54.5f
+#define V6_L 23.36f
 #endif
-#ifndef V6_PH
-#define V6_PH 10.f
-#endif
+#define V6_B 3.f                        /* (a voice) */
+#define V6_AN 2.66f                     /* filter 1 modes 4, 5, 7 (4 read as the analog modes) */
+#define V6_O2 0.67f                     /* osc 2 heard (balance above 0) */
+#define V6_O3 1.04f                     /* osc 3 on (any mode) */
+#define V6_SH1W 0.29f                   /* osc 1's shape 0-63 (the wave computed; 64-127 nothing) */
+#define V6_NS 0.51f                     /* the noise */
+#define V6_SAT 0.49f                    /* a saturation type */
+#define V6_R1 0.51f                     /* routing 1 */
+#define V6_RING 0.38f                   /* the ring modulator */
+#define V6_MX22 0.29f                   /* a slot with a voice's source to destination 22 (osc volume) */
+#define V6_MX3 0.99f                    /* three slots or more with a voice's source */
+#define V6_RV 9.80f                     /* (the part) the reverb, modes 2-4, its send open */
+#define V6_DL 1.63f                     /* the delay, mode 1, its send open */
+#define V6_CH 3.06f                     /* the chorus (its mix above 0) */
+#define V6_PH 2.64f                     /* the phaser (its mix above 0) */
+#define V6_EQ 0.36f                     /* each EQ band away from 64, and the boost */
 static SY_LATE int v6_on(const sy_synth *s)
 {
+    static const uint8_t SL[6][4] = {{64, 65, 0, 0}, {67, 68, 70, 0}, {72, 73, 75, 77}, {103, 104, 0, 0},
+                                     {106, 107, 0, 0}, {109, 110, 0, 0}};   /* (a slot's source, its destinations) */
     const uint8_t *p = s->patch;
-    float c = 3.f, f;
-    int i;
-    if (V6_LOAD && (p[F1_MODE] == 6 || p[ROUTE] == 3)) return 0;   /* (filter 1 bypassed or the split routing: never,
-                                         * 1-14 voices, its +0.55 dB neither) */
+    float c = V6_B, f;
+    int i, k, nv = 0, d22 = 0;
+    if (V6_LOAD && (F1M(p) == 6 || p[ROUTE] == 3)) return 0;   /* (filter 1 bypassed or the split routing: never,
+                                         * 1-6 voices, its +0.55 dB neither) */
     if (s->n_on >= 6) return 1;
     if (!V6_LOAD || !s->n_on) return 0;
-    if (p[F1_MODE] == 5 || p[F1_MODE] == 7) c += 7.f;
-    if (p[OSC_BAL] > 0 || p[RING_VOL] > 0) c += 2.f;
-    if (p[ROUTE] == 1) c += 2.f;
-    if (p[SAT_TYPE]) c += 2.f;
-    if (p[NOISE_VOL]) c += 2.f;
-    if (p[RING_VOL]) c += 2.f;
-    if (p[B_O3_MODE]) c += 2.f;
-    static const uint8_t SRC[6] = {64, 67, 72, 103, 106, 109};   /* (the slots' sources; 4-6 as the matrix reads them) */
+    if (F1M(p) == 4 || F1M(p) == 5 || F1M(p) == 7) c += V6_AN;
+    if (p[OSC_BAL]) c += V6_O2;
+    if (p[B_O3_MODE]) c += V6_O3;
+    if (p[O1_SHAPE] < 64) c += V6_SH1W;
+    if (p[NOISE_VOL]) c += V6_NS;
+    if (SATT(p)) c += V6_SAT;
+    if (p[ROUTE] == 1) c += V6_R1;
+    if (p[RING_VOL]) c += V6_RING;
     for (i = 0; i < 6; i++)
-        if (p[PB + SRC[i]] >= 19) { c += 2.f; break; }
-    f = (p[112] >= 2 && p[112] <= 4 ? 13.f : 0.f) + (s->eq_on ? 8.f : 0.f) + (p[PB + 85] ? V6_PH : 0.f);
+        if (p[PB + SL[i][0]] >= 19) {
+            nv++;
+            for (k = 1; k < 4 && SL[i][k]; k++) if (p[PB + SL[i][k]] == 22) d22 = 1;
+        }
+    if (d22) c += V6_MX22;
+    if (nv >= 3) c += V6_MX3;
+    f = (p[113] ? (p[112] == 1 ? V6_DL : p[112] >= 2 && p[112] <= 4 ? V6_RV : 0.f) : 0.f) + (p[105] ? V6_CH : 0.f)
+        + (p[PB + 85] ? V6_PH : 0.f) + V6_EQ * (float)((p[PB + 92] != 64) + (p[PB + 95] != 64) + (p[PB + 96] != 64) + (p[PB + 97] > 0));
     return (float)s->n_on * c + f >= V6_L;
 }
 
@@ -986,6 +1070,12 @@ static const float TUNE_STEP[16] = {1.f, -0.250f, 0.383f, -0.886f, -0.127f, 0.62
 #endif
 #ifndef ARP_CLK_B
 #define ARP_CLK_B -1.5f                 /* offset in blocks (read on the first step at tempos 30 / 64 / 100: 58 of 60 to the block) */
+#endif
+#ifndef ARP_RND
+#define ARP_RND 1                       /* (2026-12) the random mode's measured draw (arp_rdraw); 0: uniform */
+#endif
+#ifndef ARP_CPEND
+#define ARP_CPEND 1                     /* (2026-12) chords after the first ARP_PC blocks after their step; 0: at once */
 #endif
 #ifndef ARP_PC
 #define ARP_PC 1                        /* an arp note sounds 1 block after its step */
@@ -1259,6 +1349,7 @@ static SY_NSL void voice_start(sy_synth *s, sy_voice_t *v, int key, int vel, int
 #endif
     v->target = (float)key;
     v->glide = from;
+    v->glo = (float)key - from;         /* (the glide's interval at its start: porta_step) */
     v->t_on = 0.f;
     v->started = 0;
     if (!(keep && MONO_KEEP_CLK)) {
@@ -1268,7 +1359,7 @@ static SY_NSL void voice_start(sy_synth *s, sy_voice_t *v, int key, int vel, int
     if (reset || !v->aenv.stage) {      /* osc init phase 1-127: a reset at every note on (0: free running) */
         if (reset) {   /* the value is a start phase: osc 2 at +v/128 cycle, osc 3 at -v/128 (mirrored) */
             uint32_t q = (uint32_t)v->iph << 25;
-            v->ph1 = v->phs = 0;
+            v->ph1 = 0; v->phs = IPH_SUB;
             v->ph2 = q;
             v->ph3 = 0u - q;
         }
@@ -1295,7 +1386,11 @@ static SY_NSL void voice_start(sy_synth *s, sy_voice_t *v, int key, int vel, int
         (void)others;                   /* (a voice added to sounding ones: its free LFOs' phase at its first block,
                                          * CLN_LFO_TAB) */
         v->lfo[i].rng = v->rng + (uint32_t)i * 977u;
-        if (trig) lfo_trigger(&v->lfo[i]);
+        if (trig) {                     /* key trigger: the byte is the start phase, (B - 2) / 128 of a cycle (MEASURED
+                                         * on LFO 1 and 2, B 1-127, rates 40 and 64: tools/measure/fm_law.py trig) */
+            lfo_trigger(&v->lfo[i]);
+            v->lfo[i].ph = (float)((trig + 126) & 127) * (1.f / 128.f);
+        }
         v->lfo[i].done = 0;
         if ((i == 0 && s->patch[L1_ENV]) || (i == 1 && s->patch[L2_ENV])) lfo_trigger(&v->lfo[i]);
     }
@@ -1309,6 +1404,19 @@ static SY_NSL void voice_start(sy_synth *s, sy_voice_t *v, int key, int vel, int
  * retrigger from where they are -- MONO 1's semantics; the keys' stack and
  * counts are cleared at the crossing, sy_set_max_voices) */
 static int mono_mode(const sy_synth *s) { int m = s->patch[KEY_MODE]; return (m >= 1 && m <= 4) || s->max_voices == 1; }
+/* a legato note in key modes 1-2 restarts LFO 1 and 2 where they are key-triggered (B 73 / 85, the start phase as at a
+ * note's start, voice_start) or in envelope mode (A 69 / 81). MEASURED 2026-12 (docs/user-patches-2026-12.md,
+ * "dropIT"; the reference, LFO 1 in envelope mode on osc 1's pitch, key modes 1-4, a note 0.1 s into the last one's
+ * hold: in modes 1 and 2 the pitch sweep starts again, in 3 and 4 it goes on). ASSUMPTION: LFO 2 as LFO 1. */
+static SY_COLD __attribute__((noinline)) void leg_lfo(sy_synth *s, sy_voice_t *v)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        const int trig = s->patch[i ? L2_TRIG : L1_TRIG];
+        if (trig) { lfo_trigger(&v->lfo[i]); v->lfo[i].ph = (float)((trig + 126) & 127) * (1.f / 128.f); }
+        if (s->patch[i ? L2_ENV : L1_ENV]) lfo_trigger(&v->lfo[i]);
+    }
+}
 
 SY_COLD void sy_set_max_voices(sy_synth *s, int n)
 {
@@ -1396,7 +1504,7 @@ static SY_NSL sy_voice_t *note_voice(sy_synth *s, int key, int vel, int i, int n
                                          * is the same at every note, a note's unison voices in phase; the table took
                                          * it away: bass/iph.py, PROVENANCE 11). The table's bookkeeping stays */
             const uint32_t q = (uint32_t)v->iph << 25;
-            v->ph1 = v->phs = 0; v->ph2 = q; v->ph3 = 0u - q;
+            v->ph1 = 0; v->phs = IPH_SUB; v->ph2 = q; v->ph3 = 0u - q;
         }
 #endif
     }
@@ -1550,7 +1658,6 @@ SY_COLD static void note_on(sy_synth *s, int key, int vel)
 #ifdef SY_UNI_CAP
     int np = n, ns = 0;                 /* (the patch's count; the voices started) */
 #endif
-    if (s->last_note == 0.f) from = porta ? 60.f : (float)key;     /* the first glide starts at key 60 */
 #ifdef SY_UNI_CAP
     n = uni_cap(s, n, key);
 #endif
@@ -1586,11 +1693,14 @@ SY_COLD static void note_on(sy_synth *s, int key, int vel)
                 s->v[i].target = (float)key;
                 s->v[i].key = (uint8_t)key;
                 if (!porta) s->v[i].glide = (float)key;
+                s->v[i].glo = (float)key - s->v[i].glide;   /* (a legato note's glide starts afresh from where
+                                         * the pitch is; ASSUMPTION) */
                 if (LEGATO_RETRIG && s->patch[KEY_MODE] <= 2) {   /* key modes 1-2 restart both envelopes
                                          * from where they are (read: an overlapping note at attack 0, decay 70,
                                          * sustain 100: back to the peak; modes 3-4 go on) */
                     env_start(&s->v[i].aenv);
                     env_start(&s->v[i].fenv);
+                    leg_lfo(s, &s->v[i]);
                     if (LEG_FRESET) {   /* (test: the filter states afresh on a legato note) */
                         sy_voice_t *w = &s->v[i]; int j;
                         w->f1.s1 = w->f1.s2 = w->f2a.s1 = w->f2a.s2 = w->f2b.s1 = w->f2b.s2 = 0.f;
@@ -1601,6 +1711,8 @@ SY_COLD static void note_on(sy_synth *s, int key, int vel)
                 legato = 1;
             }
         if (legato) { s->last_note = (float)key; return; }
+        if (!(s->patch[KEY_MODE] & 1)) from = (float)key;   /* (key modes 2 and 4 glide on legato notes only;
+                                         * MEASURED 1.26, glide_law.py modes) */
         if (MONO_KEEP_LVL > 0.f) {      /* a release already below MONO_KEEP_LVL: a new voice (see there) */
             float g = sy_db2lin(-60.f / sy_tab(s, T_T60, s->pv[AE_R]) * MONO_KEEP_LAT * s->bdt);
             for (i = 0; i < s->max_voices; i++)
@@ -1727,6 +1839,7 @@ SY_COLD static void note_off(sy_synth *s, int key)
                     s->v[i].target = (float)nk;
                     s->v[i].key = (uint8_t)nk;
                     if (!s->patch[PORTA]) s->v[i].glide = (float)nk;
+                    s->v[i].glo = (float)nk - s->v[i].glide;
                 }
             s->last_note = (float)nk;
             return;
@@ -1791,11 +1904,14 @@ static void arp_note_on(sy_synth *s, int key, int vel);
 #else
 #define SY_CTL
 #endif
-static float tempo_bpm(const sy_synth *s)
+static inline __attribute__((always_inline)) float tempo_bpm_v(const sy_synth *s)   /* (the clock's over whole windows
+                                         * once one is full, xclk_pw; before it the ticks' smoothed spacing) */
 {
-    if (s->xclk_on && s->xclk_per > 0.f) return 60.f * s->fs / (24.f * s->xclk_per);
+    const float p = s->xclk_pw > 0.f ? s->xclk_pw : s->xclk_per;
+    if (s->xclk_on && p > 0.f) return 60.f * s->fs / (24.f * p);
     return (float)s->patch[B_TEMPO] + 63.f;
 }
+static float tempo_bpm(const sy_synth *s) { return tempo_bpm_v(s); }   /* (the flash's copy: once a block) */
 /* the arpeggiator's tempo under a MIDI clock. Read: its steps run on its own timer from the key (the first
  * note at the key, the steps not on the clock's grid). After a start its tempo glides in: from the first ticks'
  * spacing it starts at the mean of the patch's tempo and the clock's, drifting to the clock's (3 % per tick); after
@@ -1807,9 +1923,10 @@ static float tempo_bpm(const sy_synth *s)
 #ifndef XCLK_GLIDE
 #define XCLK_GLIDE 0.03f
 #endif
-static float arp_bpm(const sy_synth *s)
+static float arp_bpm(const sy_synth *s)   /* (1.26: settled, the window tempo, tempo_bpm) */
 {
-    if (s->xclk_on && s->xclk_arp > 0.f) return 60.f * s->fs / (24.f * s->xclk_arp);
+    if (s->xclk_on && s->xclk_arp > 0.f && (s->xclk_n < XCLK_SETTLE || !(s->xclk_pw > 0.f)))
+        return 60.f * s->fs / (24.f * s->xclk_arp);
     return tempo_bpm(s);
 }
 static void arp_note_off(sy_synth *s, int key);
@@ -1858,12 +1975,9 @@ static void arp_switch(sy_synth *s, int on)
  * voice beside the held one, which ends at pedal up; mono: the key stack as without it, the last note sounding on;
  * the arpeggiator plays its keys on (ped_k); unison notes alike; CC 64 stays a matrix source; CC 123 releases the held
  * notes, the pedal still down. Per part (each part's own events) */
-SY_COLD static void sustain(sy_synth *s, int down)
+SY_COLD static void ped_release(sy_synth *s)   /* the keys let go that the pedal (or ARP HOLD) still holds: off */
 {
     int k;
-    if (down || !s->sustain_hold) { s->sustain_hold = (uint8_t)down; return; }
-    s->sustain_hold = 0;
-    rel_voices(s, -1, 0, 0);
     for (k = 0; k < 128; k++)
         if (s->ped_k[k >> 3] >> (k & 7) & 1u) {
             s->ped_k[k >> 3] &= (uint8_t)~(1u << (k & 7));
@@ -1871,32 +1985,20 @@ SY_COLD static void sustain(sy_synth *s, int down)
             else note_off(s, k);        /* (the arpeggiator turned off meanwhile: its keys sound as plain notes) */
         }
 }
+SY_COLD static void sustain(sy_synth *s, int down)
+{
+    if (down || !s->sustain_hold) { s->sustain_hold = (uint8_t)down; return; }
+    s->sustain_hold = 0;
+    rel_voices(s, -1, 0, 0);
+    if (!ARP_HOLD_ON(s)) ped_release(s);   /* (1.26: under ARP HOLD the keys stay latched at pedal up) */
+}
 
 SY_COLD static void apply_event(sy_synth *s, const sy_event_t *e)
 {
     int ty = e->st & 0xF0, ch = e->st & 0x0F;
     if (e->st == SY_EV_PARAM) { sy_set_param(s, e->d1, e->d2); return; }
-    if (e->st == 0xFA || e->st == 0xFB) {           /* MIDI clock start / continue: the step grid counts from here */
-        s->xclk_on = 1; if (e->st == 0xFA) s->xclk_ticks = 0;
-        s->xclk_frames = -1e9f;         /* (the start to the first tick is no spacing: read, the arp ignores it) */
-        s->xclk_n = 0; s->xclk_arp = 0.f; return;
-    }
-    if (e->st == 0xFC) { s->xclk_on = 0; return; }
-    if (e->st == 0xF8) {                            /* a clock tick (24 per beat): the tempo */
-        if (s->xclk_frames > 0.f && s->xclk_frames < s->fs) {
-            float p0 = 60.f * s->fs / (24.f * ((float)s->patch[B_TEMPO] + 63.f));
-            s->xclk_per = s->xclk_per > 0.f ? 0.75f * s->xclk_per + 0.25f * s->xclk_frames : s->xclk_frames;
-            if (s->xclk_n == 0u) s->xclk_arp = 2.f * p0 * s->xclk_frames / (p0 + s->xclk_frames);   /* the tempos' mean */
-            else if (s->xclk_n < XCLK_SETTLE) s->xclk_arp += XCLK_GLIDE * (s->xclk_frames - s->xclk_arp);
-            else s->xclk_arp = 0.5f * (s->xclk_arp + s->xclk_frames);
-            if (s->xclk_n < XCLK_SETTLE) s->xclk_n++;
-        }
-        s->xclk_frames = 0.f;
-        s->xclk_on = 1;
-        s->xclk_ticks++;
-        return;
-    }
-    if (e->st >= 0xF0) return;
+    if (e->st >= 0xF0) return;                      /* (host clock only: no MIDI clock transport; the host fills
+                                         * xclk_per / xclk_arp / xclk_pw and sets xclk_ul) */
     if (s->channel >= 0 && ch != s->channel) return;   /* single mode, one channel */
 #ifdef PTAB_DEBUG
     if (ty == 0x90 || ty == 0x80) fprintf(stderr, "ev blk %u %02x %d %d\n", s->block, ty, e->d1, e->d2);
@@ -1905,6 +2007,12 @@ SY_COLD static void apply_event(sy_synth *s, const sy_event_t *e)
     case 0x90:
         if (e->d2) {
             if (s->patch[B_ARP]) {
+                if (s->patch[B_ARP_HOLD] && !s->sustain_hold) {   /* (1.26 ARP HOLD: no key down, only latched
+                                         * ones: a new set) */
+                    int k;
+                    for (k = 0; k < 128; k++) if (s->arp_vel[k] && !(s->ped_k[k >> 3] >> (k & 7) & 1u)) break;
+                    if (k == 128) ped_release(s);
+                }
                 s->ped_k[(e->d1 & 127) >> 3] &= (uint8_t)~(1u << (e->d1 & 7));   /* (down again: its own) */
                 arp_note_on(s, e->d1, e->d2);
             } else note_on(s, e->d1 & 127, e->d2);
@@ -1917,8 +2025,9 @@ SY_COLD static void apply_event(sy_synth *s, const sy_event_t *e)
             s->ped_now_c = s->sustain_hold;
             note_off(s, e->d1 & 127);
             s->ped_now_c = 0;
-        } else if (s->sustain_hold) s->ped_k[(e->d1 & 127) >> 3] |= (uint8_t)(1u << (e->d1 & 7));   /* (the pedal holds
-                                         * the arpeggiator's key: it plays on until pedal up) */
+        } else if (s->sustain_hold || s->patch[B_ARP_HOLD]) s->ped_k[(e->d1 & 127) >> 3] |= (uint8_t)(1u << (e->d1 & 7));
+                                        /* (the pedal holds the arpeggiator's key: it plays on until pedal up; 1.26:
+                                         * ARP HOLD latches it) */
         else arp_note_off(s, e->d1);
         break;
     case 0xB0:
@@ -1997,15 +2106,46 @@ static void arp_release(sy_synth *s)
 }
 
 /* the next note of the sequence (modes 1-6) */
-static void arp_fire(sy_synth *s, const int *notes, int n, int oct, int mode)
+#if ARP_RND
+/* (2026-12) the random mode's draw of one of m (the keys, or the octaves). MEASURED (tools/measure/arp_random.py and
+ * its long runs, docs/user-patches-2026-12.md part 5: 1-7 keys, 1-4 octaves, 24 start times x ~210 steps each, 5,136
+ * notes a case; tempos 80-160, clocks 2-4): the key and the octave are drawn apart, each with the same law for any m:
+ * value i (0 the lowest) with P(i) = F((i + 1) / m) - F(i / m), F(x) = x - x^2 / 4, the highest also taking the rest
+ * (1 - F(1) = 1/4): for m = 2 0.44 / 0.56, m = 3 0.31 / 0.25 / 0.44, m = 4 0.23 / 0.20 / 0.17 / 0.39 (the reference
+ * within 0.015 of every share); successive steps independent (the repeats' share = the sum of P(i)^2: 0.355 for 3
+ * keys); not restarted by a note-on, and a later start gives another sequence (the block counter is mixed in). This
+ * engine's own generator: r = 2 |u1 - u2| of two uniform draws has exactly that F. NOT MODELLED: the reference's key
+ * and octave are not independent of each other (two keys x two octaves: 0.205 / 0.215 / 0.228 / 0.352 against
+ * 0.191 / 0.246 / 0.246 / 0.316 here; the marginals exact). Until 1.19.50: one uniform draw over keys x octaves */
+SY_COLD static int arp_rdraw(sy_synth *s, int m)
+{
+    const float u1 = (float)((sy_rand(&s->ch_rng) ^ s->block * 2654435761u) >> 8) * (1.f / 16777216.f);
+    const float u2 = (float)(sy_rand(&s->ch_rng) >> 8) * (1.f / 16777216.f);
+    const int i = (int)(2.f * sy_absf(u1 - u2) * (float)m);
+    return i < m - 1 ? i : m - 1;
+}
+#endif
+static void arp_fire(sy_synth *s, const int *notes, int n, int oct, int mode, int first)
 {
     int total = n * oct, idx, key, i;
+#if ARP_CPEND
+    if (mode == 6 && !first) {          /* (2026-12) a chord after the first: ARP_PC blocks after its step, as a single
+                                         * note (arp_pending; the last chord ends there too: legato stays legato) */
+        s->arp_pk = -2; s->arp_pc = ARP_PC;
+        return;
+    }
+#endif
+    (void)first;
     if (mode == 6) {                    /* the chord */
         for (i = 0; i < n; i++) { note_on(s, notes[i], s->arp_vel[notes[i]]); s->arp_chord_k[notes[i]] = 1; }
         s->arp_chord = 1;
         return;
     }
+#if ARP_RND
+    if (mode == 5) idx = arp_rdraw(s, oct) * n + arp_rdraw(s, n);   /* (the octave and the key drawn apart: arp_rdraw) */
+#else
     if (mode == 5) idx = (int)(sy_rand(&s->ch_rng) >> 8) % total;
+#endif
     else if (mode == 3 && total > 1) {
         s->arp_i += s->arp_dir;
         if (s->arp_i >= total) { s->arp_i = total - 2; s->arp_dir = -1; }
@@ -2027,11 +2167,27 @@ static void arp_fire(sy_synth *s, const int *notes, int n, int oct, int mode)
 
 static void arp_pending(sy_synth *s)
 {
-    if (s->arp_pc && --s->arp_pc == 0) {
-        if (s->arp_po >= 0 && s->arp_po != s->arp_pk) note_off(s, s->arp_po);
-        s->arp_po = -1;
-        note_on(s, s->arp_pk, s->arp_pv);
+    if (!s->arp_pc || --s->arp_pc) return;   /* (nothing waiting, or not yet) */
+#if ARP_CPEND
+    if (s->arp_pk == -2) {              /* (a pending chord: the held keys now, lowest first as the first chord's:
+                                         * arp_ord sorted, at most 16) */
+        uint8_t o_[16];
+        int k_, j_, n_ = s->arp_n;
+        s->arp_pk = -1;
+        arp_release(s);
+        for (k_ = 0; k_ < n_; k_++) {
+            const uint8_t v_ = s->arp_ord[k_];
+            for (j_ = k_; j_ > 0 && o_[j_ - 1] > v_; j_--) o_[j_] = o_[j_ - 1];
+            o_[j_] = v_;
+        }
+        for (k_ = 0; k_ < n_; k_++)
+            if (s->arp_vel[o_[k_]]) { note_on(s, o_[k_], s->arp_vel[o_[k_]]); s->arp_chord_k[o_[k_]] = 1; s->arp_chord = 1; }
+        return;
     }
+#endif
+    if (s->arp_po >= 0 && s->arp_po != s->arp_pk) note_off(s, s->arp_po);
+    s->arp_po = -1;
+    note_on(s, s->arp_pk, s->arp_pv);
 }
 
 /* the rhythm (arp.json, addendum-1.md): pattern 0 (and 62-64) an eighth per step, the gate 17 ms + 1.83 ms per
@@ -2043,13 +2199,85 @@ static void arp_pending(sy_synth *s)
  * (measured against clocks 3-9: the fixed part does not scale with the step) */
 /* corrected (read on the voices' releases, lengths 0-120 at two tempos, within a block): from the note's
  * start (2 blocks after the step) the gate lasts (0.00787 L + 0.0211) x step - 0.3 blocks, at least 0.055 x step (the 0.3 less half a block for the check at the block's end) */
+#ifndef ARP_QGATE
+#define ARP_QGATE 1                     /* (2026-12) the gates in whole ticks of a 48th of a beat; 0: the law above */
+#endif
+#ifndef ARP_SWING
+#define ARP_SWING 1                     /* (2026-12) the swing on the patterns' odd sixteenths; 0: none, as 1.19.48 */
+#endif
+#ifndef ARP_GK
+#define ARP_GK (-0.0030f)               /* the gate's end against the tick count, s (FITTED: arp_gate.py) */
+#endif
+#if ARP_QGATE
+/* (2026-12) MEASURED (tools/measure/arp_gate.py: the probe patch, lengths 0-126, pattern 0 at an eighth and a sixteenth,
+ * pattern 1, tempos 120 and 160; docs/user-patches-2026-12.md part 4): the reference's gate is a whole number of ticks
+ * of a 48th of a beat, N = round(nominal x L / 127), at least 1, the nominal the step's ticks (pattern 0: 48 x the step
+ * in beats) or the pattern note's (its gate at length 64 in 96ths of a beat less 1: sy_arp_tab.c), then ARP_GK; until
+ * 1.19.48 a straight law in L (pattern 0) or L's factor on the table's gate (patterns): 1-10 ms long, up to 40 % at the
+ * short lengths, and no steps */
+SY_COLD static float arp_gq(float nom, int L) { float n = sy_floori(nom * (float)L * (1.f / 127.f) + 0.5f); return n < 1.f ? 1.f : n; }
+#define ARP_GATE(step, L) (arp_gq(48.f * q, (L)) * (step) / (48.f * q) + ARP_GK + 2.f * s->bdt)
+#else
 #define ARP_GATE(step, L) (sy_maxf(0.055f * (step), (0.00787f * (float)(L) + 0.0211f) * (step) - 0.8f * s->bdt) + 2.f * s->bdt)
-static void arp_step(sy_synth *s)
+#endif
+/* (1.19.14) the arpeggiator locked to an external MIDI clock (CLK LOCK on, s->xclk_ul 0). Before, its steps ran on
+ * their own timer at arp_bpm (the window tempo): every error of the estimate (a window lags a tempo change by a beat
+ * or two, reads within ~0.2-0.5 %) stayed as an offset against the clock's beat and drifted on. Now the clock's place
+ * in the arpeggiator's step (arp_cph: the ticks counted since START / CONTINUE or the first tick after the clock was
+ * off, lost ones counted in (sy_xclk_tick), the first one the beat's 1, plus the frames since the last tick over a
+ * tick's frames) is compared with the arpeggiator's own (pattern 0: its time in the step; patterns: their ticks, 12
+ * a step), each block, wrapped to +- half a step; the arpeggiator's time then runs faster or slower by ARP_LK_K x the
+ * error (s), at most ARP_LK_MAX: steps are never doubled or swallowed (its time never goes back), the jitter of the
+ * ticks (whole blocks) is averaged over the loop's ~0.25 s, a tempo jump is pulled in at the limit. Pattern 0's
+ * first step after a key keeps its time at the key (ARP_CLK's wait as before) and takes its place on the grid at
+ * once: the step boundary nearest to it (the first step 0.5 .. 1.5 steps long); the patterns' first steps are pulled
+ * in by the loop. Not locked (as 1.19.13): no clock, CLK LOCK off, START seen but no tick yet. ASSUMPTION (not the
+ * reference's: it runs its steps free from the key) */
+#ifndef ARP_LOCK
+#define ARP_LOCK 1
+#endif
+#define ARP_LK_K 4.f                    /* the loop's gain, 1/s: a 10 ms error 4 % faster / slower */
+#define ARP_LK_MAX 0.25f
+#if ARP_LOCK
+static float arp_cph(const sy_synth *s, float q)   /* q: the step in beats. The clock's place in it (0 .. 1), -1 none */
+{
+    const float p = s->xclk_pw > 0.f ? s->xclk_pw : s->xclk_per;
+    float x;
+    if (!s->xclk_on || s->xclk_ul || !(p > 0.f) || s->xclk_frames < 0.f) return -1.f;
+    x = ((float)(s->xclk_ticks % 1152u) - 1.f + s->xclk_frames / p) / (24.f * q);   /* (1152 ticks: a multiple of
+                                         * every step's ticks, 1.5 .. 384) */
+    return x - (float)sy_floori(x);
+}
+#endif
+#if ARP_SWING
+/* (2026-12) the swing (B 6): the patterns' notes on odd sixteenths (a start of 6 mod 12 ticks) come late by
+ * rint(B6 x 12 q / 128) 48ths of a beat (q the step in beats; rint: a half to the even number), on the gate's grid.
+ * MEASURED (tools/measure/arp_swing.py: pattern 1, tempos 120 / 160, clocks 2 / 3 / 4 / 5, B 6 0-127 in steps of 1-2
+ * near every step at clock 4 (10 / 11, 31 / 32, 53 / 54, 74 / 75, 96 / 97, 117 / 118); a player patch at clock 5,
+ * B 6 = 87: 8 48ths): every value within 1.2 ms; the two exact halves at clock 4 (B 6 32: 1.5 -> 2, 96: 4.5 -> 4) go
+ * to the even number; pattern 0 none. Until 1.19.49 no swing; 1.19.50 k / 12 of the pattern's sixteenth by six
+ * thresholds (exact at clock 4 only: 4-6 ms off at clocks 2 / 3, at clock 5 one 48th off and its odd steps missing).
+ * ASSUMPTION: every pattern alike (patterns 1 and 2 read), the clocks 1 and 6-19 by the same law. Returns the delay in
+ * ticks of step / 12 */
+SY_COLD static float arp_sw(const sy_synth *s, float q)
+{
+    const float x = (float)s->patch[B_ARP_SWING] * 12.f * q * (1.f / 128.f);
+    float n = (float)sy_floori(x);
+    const float f = x - n;
+    if (f > 0.5f || (f == 0.5f && ((int)n & 1))) n += 1.f;
+    return n * (0.25f / q);
+}
+#endif
+SY_COLD static void arp_step(sy_synth *s)
 {
     arp_pending(s);
     int notes[16], n = 0, k, oct = s->patch[B_ARP_OCT] + 1, mode = s->patch[B_ARP], clk = s->patch[B_CLK_ARP];
     int pat = s->patch[B_ARP_PAT], L = s->patch[B_ARP_LEN];
-    float bpm = arp_bpm(s), step, gl = 0.0667f + 0.00718f * (float)L;
+    float bpm = arp_bpm(s), step, gl = 0.0667f + 0.00718f * (float)L, q, dt = s->bdt;
+    (void)gl;
+#if ARP_LOCK
+    float w = -2.f;                     /* (1.19.14) the clock's place against the arpeggiator's, steps (-2: none) */
+#endif
 #if ARP_CLK
     if (s->arp_wait > 0.f && s->arp_t >= 1e8f) {
         s->arp_wait -= s->bdt;
@@ -2059,7 +2287,15 @@ static void arp_step(sy_synth *s)
     if (mode == 4) for (k = 0; k < s->arp_n; k++) notes[n++] = s->arp_ord[k];
     else if (arp_held) for (k = 0; k < 128 && n < 16; k++) if (s->arp_vel[k]) notes[n++] = k;   /* (none held: no scan) */
     if (oct > 4) oct = 4;
-    step = 60.f / bpm * CLK_Q[clk >= 1 && clk <= 19 ? clk : 4];
+    q = CLK_Q[clk >= 1 && clk <= 19 ? clk : 4];
+    step = 60.f / bpm * q;
+#if ARP_LOCK
+    if (n && (w = arp_cph(s, q)) >= 0.f) {
+        if (s->arp_t < 1e8f) w -= s->arp_t * (pat >= 1 && pat <= 61 ? 1.f / 12.f : 1.f / step);
+        w -= (float)sy_floori(w + 0.5f);
+        if (s->arp_t < 1e8f) dt += s->bdt * sy_clampf(ARP_LK_K * step * w, -ARP_LK_MAX, ARP_LK_MAX);
+    }
+#endif
     if (!n) {   /* with no key held the sounding arp note plays to the end of its gate, then the arp stops */
         int done = 1;
         if (s->arp_on && (s->arp_note >= 0 || s->arp_chord)) {
@@ -2082,14 +2318,38 @@ static void arp_step(sy_synth *s)
         float tick = step * (1.f / 12.f), pos, end;
         const uint8_t (*ev)[2] = SY_ARP_EV[pat - 1];
         int ne = SY_ARP_N[pat - 1];
+        int first = s->arp_t >= 1e8f;   /* (the first note after the keys: a chord sounds at once) */
         if (s->arp_t >= 1e8f) { s->arp_t = 0.f; s->arp_k = 0; s->arp_end = -1.f; pos = 0.f; end = 0.f; }
-        else { pos = s->arp_t; end = pos + s->bdt / tick; }
+        else { pos = s->arp_t; end = pos + dt / tick; }
         if (s->arp_end >= 0.f && end >= s->arp_end) { arp_release(s); s->arp_end = -1.f; }
-        while (s->arp_k < ne && (float)ev[s->arp_k][0] <= end) {
+#if ARP_SWING
+        /* (the swing: arp_sw) */
+#define ARP_EV0(k) ((float)ev[k][0] + ((ev[k][0] % 12u) == 6u ? arp_sw(s, q) : 0.f))   /* (only the odd sixteenths ask) */
+#else
+#define ARP_EV0(k) ((float)ev[k][0])
+#endif
+        while (s->arp_k < ne && ARP_EV0(s->arp_k) <= end) {
+#if ARP_QGATE
+            float g = arp_gq(2.f * q * ((float)ev[s->arp_k][1] - 1.f), L) * (0.25f / q) + (ARP_GK + 2.f * s->bdt) / tick;
+                                         /* (ticks of step / 12; the note sounds ARP_PC blocks after its start, as
+                                         * pattern 0's). The grid is a 48th of a beat at every clock: the nominal
+                                         * (ev - 1 at an eighth's clock) scaled by the clock into 48ths, N of them
+                                         * back into ticks (N / (4 q)). MEASURED 1.19.50 (arp_gate.py, patterns 1 / 2
+                                         * at clocks 3 / 5: the reference's gates step by 10.4 ms at 120 BPM at every
+                                         * clock; until then the grid scaled with the clock: 5.2 ms steps at a
+                                         * sixteenth's, 20.8 at a quarter's). Bit-identical at an eighth's clock.
+                                         * ASSUMPTION: the clocks other than 3 / 4 / 5 alike */
+#else
             float g = (float)ev[s->arp_k][1] * 0.25f * gl * (1.f / 0.526f);
-            arp_release(s);
-            arp_fire(s, notes, n, oct, mode);
+#endif
+            if (!(ARP_CPEND && mode == 6 && !first)) arp_release(s);   /* (a pending chord ends the last one itself) */
+            arp_fire(s, notes, n, oct, mode, first);
+            first = 0;
+#if ARP_QGATE
+            s->arp_end = ARP_EV0(s->arp_k) + g;
+#else
             s->arp_end = (float)ev[s->arp_k][0] + sy_maxf(g, 0.017f / tick);
+#endif
             s->arp_k++;
         }
         if (end >= 192.f) { end -= 192.f; s->arp_k = 0; if (s->arp_end >= 0.f) s->arp_end -= 192.f; }
@@ -2097,7 +2357,7 @@ static void arp_step(sy_synth *s)
         (void)pos;
         return;
     }
-    s->arp_t += s->bdt;
+    s->arp_t += dt;
     if (ARP_KEEP_PREV && L < 127 && !s->arp_marked && s->arp_t >= ARP_GATE(step, L) - ARP_MARK * s->bdt) {
         s->arp_mark = s->block - ARP_KB;  /* the release hands over the phases from before its gate's audible
                                          * end (read on the phases the next step's voices start with) */
@@ -2109,9 +2369,14 @@ static void arp_step(sy_synth *s)
     if (L < 127 && s->arp_t >= ARP_GATE(step, L)) arp_release(s);
     if (ARP_LATE ? s->arp_t >= step - 1e-6f : s->arp_t + s->bdt > step) {   /* the step fires in the block its time
                                          * falls in (read on the steps' notes at the tick clock's grid: ceil) */
+        const int first = s->arp_t >= 1e8f;   /* (the first step after the keys: a chord sounds at once) */
+#if ARP_LOCK
+        if (s->arp_t >= 1e8f && w > -1.f) s->arp_t = step * w + s->bdt;   /* (the first step: onto the grid) */
+        else
+#endif
         s->arp_t = s->arp_t >= 1e8f ? (ARP_LATE && ARP_CLK ? sy_clampf(-s->arp_wait, 0.f, s->bdt) : 0.f) : s->arp_t - step;
-        if (L < 127 || mode == 6) arp_release(s);
-        arp_fire(s, notes, n, oct, mode);
+        if (L < 127 || (mode == 6 && !(ARP_CPEND && !first))) arp_release(s);
+        arp_fire(s, notes, n, oct, mode, first);
         s->arp_marked = 0;
     }
 }
@@ -2183,14 +2448,40 @@ SY_CTLI static void lfo_advance(sy_lfo_t *l, float hz, float dt, int envmode)
     }
 }
 
-SY_CTL static float lfo_hz(const sy_synth *s, float rate, int clk, int kf, float key)
+/* (LFO_TB / LFO_STEP) MEASURED 1.26: on the booting instrument the free LFOs run slower than the table; a voice's
+ * free LFO runs at the table / 1.0315 x (1 + 0.0311 u), u its note's tuning step; a part's (mode mono) at the
+ * table / 1.0293; a clocked LFO no factor. uf: the rate's factor, lfo_uf(u) for a voice's LFO, 1 for the part's. */
+#ifndef LFO_STEP
+#define LFO_STEP 1
+#endif
+#if LFO_STEP
+#define LFO_UK 0.0311f
+#define lfo_uf(u) ((1.0293f / 1.0315f) * (1.f + LFO_UK * (u)))
+#else
+#define LFO1_TB (1.0235f / 1.0294f)     /* (LFO 2 and 3's 1 / 1.0235 was in the table) */
+#endif
+SY_CTL static float lfo_hz(const sy_synth *s, float rate, int clk, int kf, float key, float uf)
 {
     float hz;
-    if (clk >= 1 && clk <= 19) hz = SY_FAR(tempo_bpm)(s) / 60.f / CLK_Q[clk];
-    else hz = sy_tab(s, T_LFO_HZ, rate);
+    if (clk >= 1 && clk <= 19) hz = tempo_bpm_v(s) / 60.f / CLK_Q[clk];   /* (inline, not a call into the flash per
+                                         * voice and block: the same operations) */
+    else {
+        hz = sy_tab(s, T_LFO_HZ, rate);
+        if (rate < 126.5f) hz *= uf;
+    }
     if (kf) hz *= CEXP2((key - 59.3f) / 12.f * 0.0076f * (float)kf);   /* centre 59.3: mod.json lfo1_keyfollow */
     return hz;
 }
+#if LFO_STEP
+#define LFO_UF_V(v, i) lfo_uf(TUNE_STEP[((v)->lfo_step - (UNI_PAIRS ? ((uint32_t)(v)->uni_i + ((v)->uni_n & 1u)) >> 1 : 0u)) & 15u])
+                                        /* (the note's step, its first unison voice's: every voice of a note at one rate) */
+#define LFO_UF_G(i) 1.f
+#define LFO_UF_FX(s, k) lfo_uf(0.f)     /* (the effects' copy of an ended voice's LFOs: at u = 0; ASSUMPTION) */
+#else
+#define LFO_UF_V(v, i) ((i) ? 1.f : LFO1_TB)
+#define LFO_UF_G(i) ((i) ? 1.f : LFO1_TB)
+#define LFO_UF_FX(s, k) LFO_UF_G(k)
+#endif
 #if UNI_LFO
 /* CLEANER: a unison voice's free LFO 1 or 2 at its start (measured, black box: bass/unilfo3.py, PROVENANCE 11; a note
  * of 2, 3, 4, 6 voices, each voice's LFO read on its own pitch's level or L/R balance). Between the note's tuning
@@ -2200,7 +2491,7 @@ SY_CTL static float lfo_hz(const sy_synth *s, float rate, int clk, int kf, float
  * ASSUMPTION: a key-triggered or clocked LFO left as it was (not measured) */
 static SY_NSL void uni_lfo_ph(const sy_synth *s, sy_voice_t *v, int i, float key)
 {
-    const float f = SY_FAR(lfo_hz)(s, (float)s->patch[i ? L2_RATE : L1_RATE], 0, s->patch[i ? L2_KF : L1_KF], key);
+    const float f = SY_FAR(lfo_hz)(s, (float)s->patch[i ? L2_RATE : L1_RATE], 0, s->patch[i ? L2_KF : L1_KF], key, LFO_UF_V(v, i));
     float ph = v->lfo[i].ph - UNI_LFO_T * f * (float)uni_step(v->uni_n, v->uni_i);
     if (uni_x(v->uni_n, v->uni_i) >= 0.f) ph += (64.f - (float)s->patch[UNI_PHASE]) * (1.f / 128.f);
     v->lfo[i].ph = ph - (float)sy_floori(ph);
@@ -2304,6 +2595,21 @@ SY_CTL static void env_step(const sy_synth *s, sy_env_t *e, float a, float d, fl
 /* ---- one voice's block: sources, matrix, envelopes, LFOs, then every value the audio needs */
 #define E(b) (s->pv[b] + m[b])
 
+#ifndef MX_RND
+#define MX_RND 1                        /* the matrix's sources 27 and up a random value per voice (src_value) */
+#endif
+#if MX_RND
+/* MEASURED 1.26 (tools/measure/mx_rand.py): the sources 27 and up are one source, a value per voice drawn at its
+ * note's start, held over the note, between -0.5 and +0.5; each unison voice its own. Here: an own hash of the
+ * voice's start stamp (ASSUMPTION: uniform and independent). */
+#define MX_RND_V(v) mx_rnd_v((v)->age)
+SY_CTLI static float mx_rnd_v(uint32_t a)
+{
+    uint32_t h = a * 0x9E3779B1u + 0x7F4A7C15u;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return (float)(h >> 8) * (1.f / 16777216.f) - 0.5f;
+}
+#endif
 SY_CTL static float src_value(const sy_synth *s, const sy_voice_t *v, int src)
 {
     if (src <= 0) return 0.f;
@@ -2319,7 +2625,11 @@ SY_CTL static float src_value(const sy_synth *s, const sy_voice_t *v, int src)
     if (src <= 23) return 0.5f * v->lfo[src - 21].out;
     if (src <= 25) return (float)v->vel / 127.f;
     if (src == 26) return ((float)v->key - 60.f) / 64.f;      /* matrix.json keyfollow: 0.75 steps per octave */
+#if MX_RND
+    return MX_RND_V(v);
+#else
     return 0.5f;
+#endif
 }
 
 /* The matrix's pitch (osc 1 and 2 semitone): the summed semitones become a ratio through a table of just intervals
@@ -2384,6 +2694,9 @@ SY_CTL static int matrix(const sy_synth *s, const sy_voice_t *v, float *m, uint8
 
 #ifndef O3_G
 #define O3_G 1.68f
+#endif
+#ifndef O3S_G
+#define O3S_G 1.07f                     /* osc 3 mode 1's level re osc 2 (+0.59 dB; MEASURED, tools/measure/o3_bal.py) */
 #endif
 #ifndef UNI_WIDE
 #define UNI_WIDE 1.47f
@@ -2535,6 +2848,7 @@ SY_CTL static void osc_setup(const sy_synth *s, sy_osc_t *o, osc_sc_t *sc, float
     o->inc = hz_inc(s, hz);
     o->dtw = sy_maxf(1e-6f, hz * s->ifs);         /* polyBLEP one sample wide (+ the 18 kHz roll-off: osc.json bandlimit) */
     o->idtw = 1.f / o->dtw;
+    o->bk = SY_BLEPX_SIGN;                        /* (osc 3 clears it: its naive wave, 1.26) */
     sy_blep_window(o->dtw, &o->blo, &o->bspan);   /* (the phases where blep() is surely 0) */
     if (sc->shape != shape) {           /* (the shape's part, when it changed: the tables and the ring's power law) */
         float g = sy_tab(s, T_SHAPE_G, shape), a = sy_tab(s, T_SHAPE_A, shape);
@@ -2662,13 +2976,10 @@ SY_CTLI static float hyb_tab(const float *t, float v)
  * while modulated; their RAM to the oscillators) */
 static SY_COLD __attribute__((noinline)) float patch_gain(float v)
 {
-    static const float V[4] = {32.f, 64.f, 100.f, 127.f}, D[4] = {-29.46f, -15.87f, -6.79f, 0.f};
-    int i;
-    if (v <= 0.f) return 0.f;
-    if (v > 127.f) v = 127.f;
-    if (v < 32.f) return FDB2LIN(D[0] + 0.1054f * (v - 32.f)) * FEXP2(1.616f * FLOG2(v / 32.f));
-    for (i = 0; i < 2 && v > V[i + 1]; i++) ;
-    return FDB2LIN(D[i] + (v - V[i]) / (V[i + 1] - V[i]) * (D[i + 1] - D[i]));
+    /* MEASURED 1.26 (tools/measure/pvol_mx.py): the modulated level follows the same per-value law as the static one
+     * (HYB_PATCH_G) within 0.3 dB, also from a static 0 (the reference sounds: a patch whose volume comes from the
+     * matrix alone). HYB_PATCH_G[0] is not 0 (-148 dB), so the ratio from a static 0 stays finite. */
+    return hyb_tab(HYB_PATCH_G, v);
 }
 
 static float vol_gain(float v)
@@ -2695,8 +3006,54 @@ SY_CTLI static float uni_pan(float p, float t)
     a = sy_absf(t);
     return p + t + (sy_clampf(p, 0.f, 127.f) - 64.f) * a * (1.f / 64.f);
 }
-SY_CTLI static float pan_l(float p) { return p < 64.f ? 0.631f + 0.369f * (64.f - p) / 64.f : 0.631f * (127.f - p) / 63.f; }
+#ifndef PAN_SYM
+#define PAN_SYM 1                       /* CLEANER: the pan law symmetric about 64, 127 as 128 */
+#endif
+#if PAN_SYM
+/* MEASURED 1.26 (tools/measure/split_pan.py pan): the right half mirrors the left one about 64, and 127 counts as 128
+ * (silent left). Before: the right half over 63 steps, its left side 0.4 / 1.0 / 5.9 dB low at 112 / 120 / 126. */
+SY_CTLI static float pan_lq(float q) { return sy_minf(1.f - (0.369f / 64.f) * q, (0.631f / 64.f) * (128.f - q)); }
+SY_CTLI static float pan_l(float p) { return pan_lq(p + sy_maxf(0.f, p - 126.f)); }
+SY_CTLI static float pan_r(float p) { return pan_lq(128.f - p - sy_maxf(0.f, p - 126.f)); }
+#else
+SY_CTLI static float pan_lq(float q) { return q < 64.f ? 0.631f + 0.369f * (64.f - q) / 64.f : 0.631f * (127.f - q) / 63.f; }
+SY_CTLI static float pan_l(float p) { return pan_lq(p); }
 SY_CTLI static float pan_r(float p) { return p > 64.f ? 0.631f + 0.369f * (p - 64.f) / 63.f : 0.631f * p / 64.f; }
+#endif
+
+#if SPLIT_PAN
+/* The split routing's pan (filter 1 the left side, filter 2 the right one). MEASURED 1.26 (tools/measure/split_pan.py
+ * split): each side is a mono signal panned on its own, filter 1's to uni_pan(P, -T), filter 2's to uni_pan(P, +T),
+ * by the pan law above, P the voice's pan (127 as 128), T the unison spread (x 128/127, at most 64), the same for
+ * every voice of the note. Done as a 2 x 2 mix: the voice's left and right gains (vr_amp) x the share of each side in
+ * its channel (lambda, mu: sy_voice.c split_mix, across the block from the last block's). */
+static SY_LATE void split_sh(const sy_synth *s, const sy_voice_t *v, float P, float *g, float *x)
+{
+    const float T = sy_minf(s->pv[UNI_SPREAD] * (128.f / 127.f), 64.f), w = (P - 64.f) * T * (1.f / 64.f);
+    float l[2], r[2];
+    int k;
+    for (k = 0; k < 2; k++) {           /* (filter 1's side, filter 2's) */
+        const float q = sy_clampf(P + (k ? T : -T) + w, 0.f, 128.f);
+        l[k] = pan_lq(q); r[k] = pan_lq(128.f - q);
+    }
+    g[0] = 0.631f * (l[0] + l[1]); g[1] = 0.631f * (r[0] + r[1]);
+    x[0] = g[0] > 1e-9f ? 0.631f * l[0] / g[0] : 1.f;   /* (filter 1's share of the left channel) */
+    x[1] = g[1] > 1e-9f ? 0.631f * r[1] / g[1] : 1.f;   /* (filter 2's share of the right one) */
+}
+/* the voice's split pan for this block (voice_block, where the pan is not the plain 64 / 64 case): its channel gains in
+ * g, the sides' shares in b, the last block's from its P (kept in v->k2) */
+static SY_LATE void split_pan(const sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float P, float *g)
+{
+    float g0[2];
+    P = sy_clampf(P, 0.f, 127.f);
+    P += sy_maxf(0.f, P - 126.f);
+    split_sh(s, v, P, g, b->sx1);
+    if (v->started && v->k2 != P) split_sh(s, v, v->k2, g0, b->sx0);
+    else { b->sx0[0] = b->sx1[0]; b->sx0[1] = b->sx1[1]; }
+    v->k2 = P;
+    b->sx = b->sx1[0] != 1.f || b->sx1[1] != 1.f || b->sx0[0] != 1.f || b->sx0[1] != 1.f;
+}
+#endif
 
 SY_CTL static float vel_bip(float amount, int vel)     /* a bipolar velocity routing: 0 at velocity 1, full at 127 */
 {
@@ -2705,10 +3062,6 @@ SY_CTL static float vel_bip(float amount, int vel)     /* a bipolar velocity rou
 
 /* a velocity routing in steps of the destination: (amount - 64) x velocity / 63.5 (read on the pan and the
  * shapes: twice vel_bip's range, velocity 1 already moves one step at amount 127) */
-#ifndef VFM_K
-#define VFM_K 1.f                     /* ASSUMPTION: velocity -> FM in amount steps as the shapes; the reference goes
-                                         * further at high amounts and velocities (past the FM maximum), not yet read */
-#endif
 SY_CTL static float vel_lin(float amount, int vel)
 {
     return (amount - 64.f) * (float)vel * (1.f / 63.5f);
@@ -2753,7 +3106,7 @@ static void ctl_cache_reset(sy_synth *s)
     bc.fs = 0.f;                        /* (the rate's part is computed again at the next block) */
 #endif
     for (i = 0; i <= SY_MAX_VOICES; i++) {
-        vc[i].st = MEMO_NONE; vc[i].fa = vc[i].fb = -1.f;
+        vc[i].st = MEMO_NONE; vc[i].fa = MEMO_NONE; vc[i].fb = -1.f;
         vc[i].dk = vc[i].k6r = vc[i].k2r = vc[i].wd = MEMO_NONE;
         for (j = 0; j < 3; j++) vc[i].o[j].shape = -1.f;
         for (j = 0; j < MM_N; j++) vc[i].mm[j][0] = MEMO_NONE;
@@ -2882,6 +3235,7 @@ static B2_LATE void fx_take(sy_synth *s, const sy_voice_t *v, const float *m)
         NO_UNROLL for (i = 0; i < (int)(sizeof s->fx_lfo / 4u); i++) d[i] = a[i];   /* (a word loop: small code) */
         s->fx_vel = (uint8_t)v->vel;
         s->fx_key = (uint8_t)v->key;
+        s->fx_age = v->age;             /* (the matrix's random source 27+, fx_tail) */
     }
 }
 
@@ -2984,7 +3338,7 @@ static SY_LATE void f1_stale(const sy_synth *s, sy_vblk_t *b, float ovol)
 {
     const float ovd = FEXP2(-sy_clampf((ovol - 64.f) * (1.f / 63.f), 0.f, 1.f));
     if (s->patch[ROUTE] == 3) { if (b->m1 == 4) b->m4_g = F1X_G4 * ovd; }
-    else if (b->noise_g != 0.f && b->n_mode != 0) b->f1x = F1X_G * ((s->patch[F1_MODE] & 7) == 4 ? F1X_G4 : 1.f) * ovd;
+    else if (b->noise_g != 0.f && b->n_mode != 0) b->f1x = F1X_G * (F1M(s->patch) == 4 ? F1X_G4 : 1.f) * ovd;
 }
 #endif
 #ifdef CLN_LFO_TAB
@@ -3070,7 +3424,7 @@ static SY_NSL void voice_start_phase(sy_synth *s, sy_voice_t *v)
 static SY_NSL void init_phase(const sy_synth *s, sy_voice_t *v, const float *m)
 {
     const uint32_t q = (uint32_t)(v->iph = (uint8_t)(s->pv[B_INIT_PH] + m[B_INIT_PH] + 0.5f)) << 25;
-    if (q && !PHASE_TAB && !v->used) { v->ph1 = v->phs = 0; v->ph2 = q; v->ph3 = 0u - q; }
+    if (q && !PHASE_TAB && !v->used) { v->ph1 = 0; v->phs = IPH_SUB; v->ph2 = q; v->ph3 = 0u - q; }
 }
 
 /* the high keys' dip filter's coefficients for a key (S1: out of voice_block's RAM code, in the flash: once a note) */
@@ -3083,22 +3437,23 @@ static SY_LATE void dip_coef(const sy_synth *s, float *dp, float key)
     dp[3] = -2.f * cw * ia; dp[4] = (1.f - al / A) * ia;
 }
 
-/* portamento (S1: out of voice_block's RAM code, run while a glide is under way): exponential in pitch, the remaining
- * interval floored at 0.95 semitone, so the last semitone goes at a constant speed (mod.json portamento: within 2-5
- * cents; ASSUMPTION: the floor is absolute, the glides measured were 12 semitones), per block */
+/* portamento (S1: out of voice_block's RAM code, run while a glide is under way). MEASURED 1.26
+ * (tools/measure/glide_law.py law): the glide takes the same time T whatever its interval; its curve is an
+ * exponential (time constant tau, T_PORTA) aimed past the target by c x the start interval (glo), stopped at the
+ * target, c = 1 / (e^rho - 1), rho = T / tau: 2.44 at 32, 2.84 at 64, 3.18 at 96, 3.37 at 127. Per block; a note's
+ * first block steps PORTA_LEAD further. */
+#ifndef PORTA_LEAD
+#define PORTA_LEAD 0.0030f              /* a note's first block steps this much further (MEASURED 1.26) */
+#endif
 static SY_LATE void porta_step(const sy_synth *s, sy_voice_t *v, const float *m, float dt)
 {
-    float tau = sy_tab(s, T_PORTA, E(PORTA)), rc = 0.95f;
+    const float x = E(PORTA), tau = sy_tab(s, T_PORTA, x);
     if (tau < 1e-4f) v->glide = v->target;
     else {
-        float r = v->target - v->glide, a = sy_absf(r), t = dt;
-        if (a > rc) {
-            float q = a * FEXP2(-t / tau * 1.44269504f);
-            if (q >= rc) { a = q; t = 0.f; }
-            else { t -= tau * FLOG2(a / rc) * 0.693147181f; a = rc; }
-        }
-        a -= t * rc / tau;
-        v->glide = a <= 0.0005f ? v->target : v->target - (r < 0.f ? -a : a);
+        const float rho = x <= 64.f ? 2.04f + 0.0125f * x : x <= 96.f ? 2.16f + 0.010625f * x : 2.5915f + 0.00613f * x;
+        const float o = v->glo / (FEXP2(rho * 1.44269504f) - 1.f), a = v->target + o;
+        const float g = a - (a - v->glide) * FEXP2(-(v->started ? dt : dt + PORTA_LEAD) / tau * 1.44269504f);
+        v->glide = (o > 0.f ? g >= v->target : g <= v->target) ? v->target : g;
     }
 }
 
@@ -3376,8 +3731,10 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
     int vi = v == &s->stat ? SY_MAX_VOICES : SY_VI(s, v);   /* the voice's cache (vc) */
     float dt = s->bdt, key, p1, p2, semi1, hz1, hz2, det2c, fe, ae, lfo1, lfo2, lfo1p, lfo3p, d, x, cents1 = 0.f, cents2 = 0.f;
     float shape1, shape2, pw1, pw2, fmamt, c1, c2, vol, pan, plfo, uspr, velf, amp, gain_db = 0.f, fgain = 1.f;
+    float pl = 0.f, pr = 0.f;           /* the pan's left and right gains (the split's: split_pan) */
     float hp1, hp2, hg1, hg2;           /* the oscillators' pitch (hi_pitch) and read level (hi_gain) */
     float dww = 0.f;                    /* the detune's wander (DET_WANDER), of the nominal amount */
+    float dk;                           /* the tuning step's factor on osc 2's and osc 3's detune (DET2_K) */
     int i, vel = v->vel, routing, uni_n = v->uni_n;
 #ifdef SY_UNI_CAP
     int uramp;
@@ -3412,14 +3769,23 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
         static const int SYM[3] = {L1_SYM, L2_SYM, -1};
         float out[3], outp[3];
         int pass;
+#if LFO_STEP
+        const float luf = LFO_UF_V(v, 0);   /* (the note's rate factor, once) */
+#define LUF(i) luf
+#else
+#define LUF(i) LFO_UF_V(v, i)
+#endif
         for (i = 0; i < 3; i++) {
             int envm = ENV[i] >= 0 && s->patch[ENV[i]];
             float sym = SYM[i] >= 0 ? sy_clampf(0.5f + (E(SYM[i]) - 64.f) / 126.f, 0.f, 1.f) : 0.5f;
-            sy_lfo_t *l = s->patch[MODE[i]] ? &s->glfo[i] : &v->lfo[i];
             /* (envelope mode: the one cycle runs at twice the rate: mod.json lfo1_envmode) */
             int trg = i < 2 ? s->patch[i ? L2_TRIG : L1_TRIG] : 0, ck = s->patch[CLK[i]];
+            /* a key-triggered LFO is the voice's in either mode: MEASURED 2026-12 (docs/user-patches-2026-12.md,
+             * "step2it"; mode 1 with a trigger gives the same edges as mode 0, each note's LFO from its own
+             * note-on) */
+            sy_lfo_t *l = s->patch[MODE[i]] && !trg ? &s->glfo[i] : &v->lfo[i];
             int clkd = ck >= 1 && ck <= 19 && !trg && !envm;
-            float lh = l == &v->lfo[i] || clkd ? SY_FAR(lfo_hz)(s, E(RATE[i]), ck, s->patch[KF[i]], key) : 0.f;   /* (once) */
+            float lh = l == &v->lfo[i] || clkd ? SY_FAR(lfo_hz)(s, E(RATE[i]), ck, s->patch[KF[i]], key, LUF(i)) : 0.f;   /* (once) */
             float lhz = l == &v->lfo[i] ? lh * (envm ? 2.f : 1.f) : 0.f;
             for (pass = 0; pass < 2; pass++) {
                 /* two readings, at the block's start (the oscillators' pitch) and after the advance (all
@@ -3465,7 +3831,7 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
         if (s->patch[B_L3_FADE]) w = sy_clampf((v->t_on - fd) / sy_maxf(fr, 1e-3f), 0.f, 1.f);
         x = amt * w * lfo3p;
         if (dst <= 1) cents1 += x;
-        else if (dst == 2) cents2 += x;
+        if (dst == 1 || dst == 2) cents2 += x;
     }
 
     /* pitch (semitones): keyfollow around 60, semitone + its modulations clamped at +-48, then the bend */
@@ -3504,9 +3870,9 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
 #if DET_WANDER
         if (E(O2_DET) < DW_OFF) dww = s->dw_w[v != s->v];   /* (the wander: dw_tick's; the part's first voice its own) */
 #endif
+        dk = v->iph ? 0.8135f + 0.00155f * (float)v->iph : 0.8f + 0.2f * v->du;
         det2c = sy_tab(s, T_DET2, sy_clampf(E(O2_DET), 0.f, 127.f))
-              * ((v->iph ? 0.8135f + 0.00155f * (float)v->iph
-                                     : 0.8f + 0.2f * v->du) + dww)   /* DET2_K: the tuning step scales the
+              * (dk + dww)                  /* DET2_K: the tuning step scales the
                                          * detune (read B 35 = 1 / 32 / 64 / 127: x 0.815 / 0.863 / 0.912 / 1.010 at every
                                          * detune; free running x (0.8 + 0.2 u), detune 8-127, keys 48 and 72) */
               * memo_exp2(vc[vi].mm[MM_DET2], (60.f - key) * (key < 60.f ? 1.f / 51.1f : 1.f / 52.2f));   /* the detune narrows up the keyboard */
@@ -3543,12 +3909,13 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
             float p3 = key + ji_semi((float)s->patch[B_O3_SEMI] + m[B_O3_SEMI] - 64.f) + bend   /* the just
                                          * scale as osc 1 and 2; the matrix's offsets 97-99 (MEASURED: per voice, the
                                          * semitone not in whole steps) */
-                     + (uni - sy_tab(s, T_DET3, (float)s->patch[B_O3_DET] + m[B_O3_DET]) * (1.f + dww) * memo_exp2(vc[vi].mm[MM_O3D], (60.f - key) * (key < 60.f ? 1.f / 50.4f : 1.f / 53.1f))) * 0.01f;
+                     + (uni - sy_tab(s, T_DET3, (float)s->patch[B_O3_DET] + m[B_O3_DET]) * (dk + dww) * memo_exp2(vc[vi].mm[MM_O3D], (60.f - key) * (key < 60.f ? 1.f / 50.4f : 1.f / 53.1f))) * 0.01f;
             float hz3 = pitch_hz(p3, vc[vi].st);
             if (w == -1) osc_setup(s, &b->o3, &vc[vi].o[2], 64.f, 0.f, 0, 2, hz3);
             else if (w == -2) osc_setup(s, &b->o3, &vc[vi].o[2], 127.f, 0.f, 0, 2, hz3);
             else osc_setup(s, &b->o3, &vc[vi].o[2], 0.f, 0.f, w, 2, hz3);
             b->o3_on = 1;
+            b->o3.bk = 0.f;             /* (1.26: osc 3 is the naive wave with the 2-point polyBLEP alone) */
             b->g3 = ((float)s->patch[B_O3_VOL] + m[B_O3_VOL]) / 127.f * (m3 == 5 ? O3_G * 0.818f : O3_G);   /* rest.json osc3: +4.5 dB, the
                                                                                          * triangle 1.75 dB under the sine */
         } else {
@@ -3575,26 +3942,38 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
                                          * +d cents, this one at -d), 0.6 dB above osc 2; its own phase */
         osc_setup(s, &b->o3, &vc[vi].o[2], shape2, pw2, wave_of((int)(E(O2_WAVE) + 0.5f), 2), 1, hz2 * memo_exp2(vc[vi].mm[MM_O3M], -2.f * det2c / 1200.f));
         b->o3_on = 1;
-        b->g3 = b->g2 * 1.07f;          /* (1.07: measured against osc 2 alone, in unison) */
+        b->o3.bk = 0.f;                 /* (1.26: osc 3 is the naive wave with the 2-point polyBLEP alone) */
     }
-    fmamt = E(O2_FM) + (E(L2_FM) - 64.f) * lfo2 + VFM_K * vel_lin(E(B_V_FM), vel);
-    fmamt = sy_clampf(fmamt, 0.f, 127.f);
-    b->fm_mode = s->patch[B_FM_MODE] > 4 ? 4 : s->patch[B_FM_MODE];
+    fmamt = E(O2_FM);                   /* (modes 0-3: LFO 2 and the velocity added below, as indices) */
+    {   /* the FM mode byte: 0-4 as such, 5-12 as 4, 13-127 as 0 (MEASURED per value, tools/measure/fm_mode.py) */
+        const int fmb = s->patch[B_FM_MODE];
+        b->fm_mode = fmb > 12 ? 0 : fmb > 4 ? 4 : fmb;
+    }
     b->fm_saw = shape1 >= 64.f;                   /* mode 2's modulator (sy_voice.c) */
-    if (b->fm_mode > 3) b->fm_i = sy_tab(s, T_FM_I, fmamt);
+    if (b->fm_mode > 3)                 /* (mode 4, the input: the amount alone. ASSUMPTION: no LFO 2 or velocity) */
+        b->fm_i = sy_tab(s, T_FM_I, sy_clampf(fmamt, 0.f, 127.f));
     else
-    {   /* the FM index (osc 2's deviation re its own frequency) is the static amount's index plus the filter
-         * envelope's, added as indices, not as amounts, and not limited to the static range (MEASURED on black-box
-         * renders, tools/measure/fm_index.py: FM_IA at amount 0-127, FM_IB at envelope amount 64-127, the envelope
-         * held at full). Envelope amounts below 64 add nothing. */
-        /* modes 0-2: linear FM of osc 2, the deviation a share of osc 2's own frequency (measured, reset phases:
-         * the share is the amount / 32 up to 32, then (amount / 32)^2). Mode 0 takes osc 1 unipolar ((1 + x) / 2:
-         * osc 2 moves up by amount / 64 of itself, 1.125 / 1.25 / 1.5 at 8 / 16 / 32), modes 1 and 2 bipolar.
-         * ASSUMPTION: mode 1 as mode 2 (it fits within ~5 dB per harmonic; its even harmonics are stronger) */
-        float fb = sy_clampf(E(O2_FENV_FM), 64.f, 127.f);
-        if (vc[vi].fa != fmamt) { vc[vi].fa = fmamt; vc[vi].ia = fm_law(FM_IA, fmamt); }
+    {   /* the FM index (osc 2's deviation re its own frequency) is a sum of indices, each source's own law, the sum
+         * held within 0..32 (MEASURED on black-box renders of the reference, tools/measure/fm_law.py):
+         *  - the amount: FM_IA, straight lines amount / 32 to 32, then 3/32, 1/8, 1/4 an amount step;
+         *  - the filter envelope (amounts 64-127; below 64 nothing): FM_IB x the envelope;
+         *  - LFO 2 (B 87, d = byte - 64): the LFO times FM_IB(|d|) / 2, signed by d;
+         *  - the velocity (B 50 page B, d = byte - 64): velocity / 127 times FM_IB(|d|), signed by d;
+         *  - the sum below 0 is 0, above 32 it is 32. */
+        float fb = sy_clampf(E(O2_FENV_FM), 64.f, 127.f), x;
+        if (vc[vi].fa != fmamt) { vc[vi].fa = fmamt; vc[vi].ia = fm_law(FM_IA, sy_clampf(fmamt, 0.f, 127.f)); }
         if (vc[vi].fb != fb) { vc[vi].fb = fb; vc[vi].ib = fm_law(FM_IB, fb - 64.f); }
-        b->fm_i = vc[vi].ia + vc[vi].ib * fe;
+        x = vc[vi].ia + vc[vi].ib * fe;
+        if (E(L2_FM) != 64.f || E(B_V_FM) != 64.f) {
+            for (i = 0; i < 2; i++) {
+                float a;
+                d = E(i ? B_V_FM : L2_FM) - 64.f;
+                a = fm_law(FM_IB, sy_minf(sy_absf(d), 63.f));
+                x += (d < 0.f ? -a : a) * (i ? (float)vel * (1.f / 127.f) : 0.5f * lfo2);
+            }
+            if (x < 0.f) x = 0.f;
+        }
+        b->fm_i = x < 32.f ? x : 32.f;
     }
     b->sync = s->patch[O2_SYNC] != 0;
     b->sync_p0 = SYNC_PH0 && b->sync ? (uint32_t)(sy_clampf(E(O2_DET), 0.f, 127.f) * 33554432.f) : 0u;
@@ -3630,7 +4009,10 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
             b->dp[0] = dp[0]; b->dp[1] = dp[1]; b->dp[2] = dp[2]; b->dp[3] = dp[3]; b->dp[4] = dp[4];
         }
         b->g2 = (G2[ib] + fb * (G2[ib + 1] - G2[ib])) * ov * hg2;
-        b->g3 *= ov;
+        if (s->patch[B_O3_MODE] == 1)
+            b->g3 = b->g2 * O3S_G;      /* (osc 3 mode 1: this block's g2, the osc volume in it once) */
+        else
+            b->g3 *= ov;
         /* the sub's and the noise's volume follow the ring modulator's law (the same curve, measured A/B:
          * -12.2 dB at 64, -35 dB at 8 re 127), not a straight line */
         b->sub_g = hyb_tab(HYB_RING_G, sy_clampf(E(SUB_VOL), 0.f, 127.f)) / HYB_RING_G[127] * SUB_G * ov;     /* +4.8 dB re the saw (square) */
@@ -3699,7 +4081,7 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
         d = E(L2_CUT2) - 64.f;
         c2 += d * sy_absf(d) / 63.f * lfo2;
     }
-    b->m1 = s->patch[F1_MODE] & 7;
+    b->m1 = F1M(s->patch);
     b->m4_g = 0.f;
 #ifndef F1M6_DIST
 #define F1M6_DIST 1                     /* CLEANER: filter 1's mode 6 with the distortion on is silent (PROVENANCE 14) */
@@ -3740,7 +4122,20 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
             2.63f, 2.21f, 1.75f, 1.25f, 0.68f, -0.51f, -1.77f, -3.19f,
             -4.94f, -4.44f, -4.00f, -3.60f, -3.25f, -3.12f, -2.73f, -2.52f,
             -2.35f, -2.25f, -2.19f, -2.16f, -2.18f, -2.30f, -2.47f, -2.69f};
-            b->bp1 = BP0 * memo_db2lin(vc[vi].mm[MM_BP1], BPC[(int)sy_clampf(r1 + 0.5f, 0.f, 127.f)]);
+            /* (serial 6: filter 1's two band pass stages, each x bp1, read again: the level per resonance in dB / 10
+             * against the engine's with BPC alone, half of it on each stage. MEASURED 1.26 (tools/measure/bp_ser6.py):
+             * until 1.19.47 serial 6's band pass was 1.7-2 dB weak below 20 and up to 11.6 dB loud at 68-110) */
+            static const int8_t BP6C[128] = {
+            17, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 20, 20, 20, 20,
+            20, 19, 17, 16, 14, 14, 13, 13, 12, 11, 10, 10, 9, 8, 7, 7,
+            6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 0, 0, -1, -2, -3,
+            -4, -4, -5, -6, -6, -6, -6, -6, -6, -5, -5, -5, -4, -4, -4, -3,
+            -3, -10, -16, -21, -26, -31, -36, -41, -45, -49, -53, -57, -60, -64, -66, -68,
+            -70, -72, -74, -76, -77, -79, -81, -83, -84, -86, -87, -89, -91, -92, -94, -95,
+            -97, -102, -106, -110, -113, -115, -116, -116, -115, -106, -97, -88, -77, -53, -29, -1,
+            33, 23, 14, 6, -2, -5, -13, -18, -23, -26, -28, -30, -31, -30, -29, -26};
+            const int i1 = (int)sy_clampf(r1 + 0.5f, 0.f, 127.f);
+            b->bp1 = BP0 * memo_db2lin(vc[vi].mm[MM_BP1], BPC[i1] + (ser6 ? 0.05f * (float)BP6C[i1] : 0.f));
             b->bp2 = BP0 * memo_db2lin(vc[vi].mm[MM_BP2], BPC[(int)sy_clampf(r2 + 0.5f, 0.f, 127.f)]);
         }
         b->g2e = FILT2_TAB == 1 && c2 == c1 ? b->g1e : filt_g(s, c2, FILT2_TAB);   /* (the linked filters often meet) */
@@ -3787,9 +4182,11 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
     routing = s->patch[ROUTE] > 3 ? 0 : s->patch[ROUTE];
     b->route = routing;
     b->tk = 0;
+#if SY_OSC_CLEAN
     b->co_q = sy_clampf(s->osc_clean, 0.f, 1.f);
+#endif
     b->co_v6 = 0;
-    b->pl_v6 = CO_V6 && s->v6 && b->co_q == 0.f;   /* (cleared below where osc 1 and 2 run on the own clock) */
+    b->pl_v6 = CO_V6 && s->v6 && SY_COQ(b) == 0.f;   /* (cleared below where osc 1 and 2 run on the own clock) */
     if (HYB_OSC_TICK && !b->use_input && !b->sync && b->fm_i == 0.f && routing != 3) {
         /* CLEANER: osc 1 and 2 the own oscillator (sy_voice.c, sy_cln_osc.inc). Its clock, measured (black box,
          * tools/measure/osc/clock.py, sy_cln_osc.h): P ticks a cycle of osc 1, P = CO_SEG_N[k] / 2^o for osc 1's pitch
@@ -3804,7 +4201,7 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
             u.i = (127 - io) << 23;
             n = CO_SEG_N[im] * u.f;
         }
-        if (CO_V6 && s->v6 && b->co_q == 0.f) {
+        if (CO_V6 && s->v6 && SY_COQ(b) == 0.f) {
             /* CLEANER: the 6-voice state (measured, black box: tools/measure/osc/v6.py; PROVENANCE 9d). With 6 or more
              * voices on (releases included, as VC6_GAIN), every voice's oscillators read as on a clock of half the
              * ticks a cycle (the images at (P/2 -+ 1) f1), each step a straight line over one tick (no 5-tick
@@ -3949,7 +4346,10 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
         d = E(L1_FGAIN) - 64.f;                     /* a tremolo between two plateaus (open.json lfo_dest): the low one
                                                      * -6 dB per 16 steps (silent at 63), the high one -2.1 .. -3.9 dB */
         if (d != 0.f) {
-            float ad = sy_absf(d), u = d > 0.f ? lfo1 : -lfo1;
+            /* MEASURED (1.26): LFO 1 in envelope mode moves the tremolo from the high plateau to the low one and
+             * stays there (the bipolar reading of the one cycle, its end at -1); free running unchanged */
+            const float l1 = s->patch[L1_ENV] ? lfo1 - 1.f : lfo1;
+            float ad = sy_absf(d), u = d > 0.f ? l1 : -l1;
             /* from 16 the low point falls linearly (0.75 - ad/64: 0 at 48, below it the gain clips at 0
              * for part of the cycle) */
             float lo = ad <= 16.f ? memo_exp2(vc[vi].mm[MM_FLO], -ad / 16.f) : 0.75f - ad / 64.f;
@@ -3964,7 +4364,8 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
         }                    /* (the part's route has -0.86: the measured levels include it) */
         if (uni_n > 1) {                            /* the unison voices' level (mod.json unison) */
             /* tapered by the slot: -2.5 dB x |x| (x = -1 .. 1 across the slots), the outer slots at UNI_DB */
-            float x = sy_absf(uni_x(uni_n, v->uni_i));
+            float x = SPLIT_PAN && routing == 3 ? 0.f : sy_absf(uni_x(uni_n, v->uni_i));   /* (the split: every
+                                         * voice at the centre's level, as its place: split_pan) */
             gain_db += UNI_DB + UNI_TAPER * (1.f - x);
             /* (from 6 voices on every voice reads 0.5 dB louder: that is the part's gain with 6 or more voices on,
              * VC6_GAIN in synth_block) */
@@ -3998,12 +4399,27 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
         d = E(L2_PAN) - 64.f;
         plfo = (d < 0.f ? -1.f : 1.f) * sy_tab(s, T_PAN_LFO, sy_absf(d)) * lfo2;
         uspr = 0.f;
-        if (uni_n > 1)                              /* spread 64 already puts two voices hard left and right */
+        if (uni_n > 1 && !(SPLIT_PAN && routing == 3))   /* spread 64 already puts two voices hard left and right (the
+                                         * split: no slot offset, split_pan) */
             /* on the detune's slots: an even count leaves the centre free (4: -1 -1/2 1/2 1; read per line
              * at spread 16-127, 4/6/8 voices: within 0.5 dB) */
             uspr = s->pv[UNI_SPREAD] * (128.f / 127.f) * uni_x(uni_n, v->uni_i);
-        pan = sy_clampf(uni_pan(pan + plfo, uspr), 0.f, 127.f);
-        float pl = pan_l(pan), pr = pan_r(pan);
+#if SPLIT_PAN
+        b->sx = 0;
+        if (routing == 3 && (pan + plfo != 64.f || s->pv[UNI_SPREAD] < 63.5f || (v->started && v->k2 != 64.f))) {
+            float g[2];                 /* (the split away from its plain state, the sides hard left and right: its own
+                                         * pan, split_pan) */
+            SY_FAR(split_pan)(s, v, b, pan + plfo, g);
+            pl = g[0]; pr = g[1];
+        } else
+#endif
+        {
+            pan = sy_clampf(uni_pan(pan + plfo, uspr), 0.f, 127.f);
+            pl = pan_l(pan); pr = pan_r(pan);
+#if SPLIT_PAN
+            v->k2 = 64.f;               /* (the split's pan there: 64) */
+#endif
+        }
         b->gle = amp * pl;
         b->gre = amp * pr;
         b->knee = (int)(v->aenv.knee * SY_BLOCK + 0.5f);
@@ -4030,8 +4446,8 @@ SY_CTL static void voice_block(sy_synth *s, sy_voice_t *v, sy_vblk_t *b, float *
      * a jump spreads over the block (128 frames), not over 8 */
     if (!b->atk) {                      /* (outside the attack: the level kept for an attack that follows) */
         float full = vol * gain_db * fgain;
-        v->afl = full * pan_l(pan);
-        v->afr = full * pan_r(pan);
+        v->afl = full * pl;
+        v->afr = full * pr;
     } else if (!v->started || s->pv_jump) {   /* (an attack's first block, a controller's step: from its own level) */
         v->afl = b->afl;
         v->afr = b->afr;
@@ -4087,11 +4503,12 @@ static SY_LATE void fx_tail(sy_synth *s)   /* (in the flash: once a block, after
 #endif
     NO_UNROLL for (k = 0; k < 3; k++) {           /* those LFOs one block on (voice_block's second reading) */
         sy_lfo_t *l = &s->fx_lfo[k];
-        const int envm = ENV[k] && s->patch[ENV[k]], ck = s->patch[CLK[k]], mono = s->patch[MODE[k]] != 0;
+        const int envm = ENV[k] && s->patch[ENV[k]], ck = s->patch[CLK[k]],
+                  mono = s->patch[MODE[k]] != 0 && !(TRG[k] && s->patch[TRG[k]]);   /* (a trigger: the voice's) */
         const int clkd = ck >= 1 && ck <= 19 && !(TRG[k] && s->patch[TRG[k]]) && !envm;
         float ph, lh, x;
         if (!(lfo >> k & 1)) continue;
-        lh = !mono || clkd ? SY_FAR(lfo_hz)(s, s->pv[RATE[k]], ck, s->patch[KF[k]], (float)s->fx_key) : 0.f;
+        lh = !mono || clkd ? SY_FAR(lfo_hz)(s, s->pv[RATE[k]], ck, s->patch[KF[k]], (float)s->fx_key, LFO_UF_FX(s, k)) : 0.f;
         if (mono) { const sy_lfo_t *g = &s->glfo[k]; l->ph = g->ph; l->sh_from = g->sh_from; l->sh_to = g->sh_to; l->done = g->done; }
         else lfo_advance(l, envm ? 2.f * lh : lh, s->bdt, envm);
         ph = l->ph;
@@ -4112,7 +4529,11 @@ static SY_LATE void fx_tail(sy_synth *s)   /* (in the flash: once a block, after
         else if (c >= 21 && c <= 23) x = 0.5f * s->fx_lfo[c - 21].out;
         else if (c == 24 || c == 25) x = (float)s->fx_vel / 127.f;
         else if (c == 26) x = ((float)s->fx_key - 60.f) / 64.f;
-        else x = SY_FAR(src_value)(s, 0, c);   /* (the controllers, bend, pressure, the constant: no voice read) */
+#if MX_RND
+        else if (c >= 27) x = mx_rnd_v(s->fx_age);   /* (1.26) the random source: the ended voice's value, held as
+                                         * its key and velocity (before, src_value read it from a null voice) */
+#endif
+        else x = SY_FAR(src_value)(s, 0, c);   /* (the controllers, bend, pressure: no voice read) */
 #ifdef HYB_SHIMMER
         if (SHX_RT(i)) so[s->shx_rt[i] - 1] += x * (amt[i] - 64.f) * 2.f;
         if (!by[i]) continue;
@@ -4169,7 +4590,7 @@ static void static_block(sy_synth *s, sy_vblk_t *b, float *m, float *l, float *r
     b->use_input = 1;
     b->in_g /= 0.607f;                              /* (the mode-1 loss does not apply here) */
     b->m4_g = 0.0963f;                              /* mode 4: -24.9 dB through the static path */
-    b->m1 = s->patch[F1_MODE] & 7;                  /* (mode 6 the bypass here: F1M6_DIST is a voice's; ASSUMPTION) */
+    b->m1 = F1M(s->patch);                  /* (mode 6 the bypass here: F1M6_DIST is a voice's; ASSUMPTION) */
     b->f1x = 0.f;
     b->gle *= 1.207f * 0.86f;                       /* the static path: -3.8 dB with the part's route (filt.json open; the
                                                      * impulse's peak reads -0.59, sat.json) */
@@ -4655,6 +5076,7 @@ void sy_render(sy_synth *s, float *out_l, float *out_r, const float *in_l, const
         out_r[i] = sy_clampf(r, -1.f, 1.f);
     }
     s->xclk_frames += (float)SY_BLOCK;
+    s->xclk_wf += (float)SY_BLOCK;      /* (the tick window's frames; the host's clock does not use it) */
     if (s->xclk_on && s->xclk_frames > s->fs) { s->xclk_on = 0; s->xclk_per = 0.f; }   /* no tick for 1 s: off */
     (void)prng_draw(s);                 /* CLEANER: the phases' generator runs on once a block (a fresh voice's phases
                                          * depend on when it starts, as on the development engine: ph_meas.py, bank_stat.py) */
@@ -4759,6 +5181,7 @@ static void part_mix(sy_synth *s, float *vl, float *vr, const float *in, int in_
 static void part_post2(sy_synth *s)     /* (as sy_render's end) */
 {
     s->xclk_frames += (float)SY_BLOCK;
+    s->xclk_wf += (float)SY_BLOCK;      /* (the tick window's frames; the host's clock does not use it) */
     if (s->xclk_on && s->xclk_frames > s->fs) { s->xclk_on = 0; s->xclk_per = 0.f; }
     (void)prng_draw(s);                 /* (as sy_render's end) */
 #if DET_WANDER

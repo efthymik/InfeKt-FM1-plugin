@@ -149,6 +149,23 @@ private:
     bool updating_ = false;
 };
 
+/* One layout slot whose control changes with the delay / reverb mode: the
+ * delay LFO SHAPE combo becomes the reverb DAMPING knob (p118).  Both children
+ * bind to the same parameter; only the one for the current mode is visible. */
+class ContextControl final : public ParamControl {
+public:
+    ContextControl(ControlContext& context, const ui::Control& spec, bool small);
+    void refresh() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+private:
+    ui::Control delaySpec_;
+    ui::Control reverbSpec_;
+    std::unique_ptr<ParamControl> delay_;
+    std::unique_ptr<ParamControl> reverb_;
+};
+
 class ToggleControl final : public ParamControl {
 public:
     ToggleControl(ControlContext& context, const ui::Control& spec);

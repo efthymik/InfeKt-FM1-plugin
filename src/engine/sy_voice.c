@@ -119,9 +119,7 @@ static inline __attribute__((always_inline)) float lad_st(float v, float sk, flo
 #define NFM_K 0.47f
 #endif
 #include "sy_hyb_click.h"
-#ifndef BLEPX_SIGN
-#define BLEPX_SIGN -2.f
-#endif
+#define BLEPX_SIGN SY_BLEPX_SIGN        /* (the oscillator's own weight: sy_osc_t.bk; osc 3 is 0) */
 static inline __attribute__((always_inline)) float blepx_at(float tau)        /* tau: samples from the jump, -1.5 .. 8 */
 {
     float x = (tau + 1.5f) * 16.f, f;
@@ -131,7 +129,7 @@ static inline __attribute__((always_inline)) float blepx_at(float tau)        /*
     f = x - (float)i;
     return BLEPX[i] + f * (BLEPX[i + 1] - BLEPX[i]);
 }
-static inline __attribute__((always_inline)) float blep_in(float t, float dt, float idt)  /* the 2-point polyBLEP residual of a
+static inline __attribute__((always_inline)) float blep_in(float t, float dt, float idt, float bk)  /* the 2-point polyBLEP residual of a
                                          * unit (+2) jump at t = 0; idt = 1 / dt (the same quotient, once a block) */
 {
     float r = 0.f;
@@ -147,13 +145,13 @@ static inline __attribute__((always_inline)) float blep_in(float t, float dt, fl
         int k;
         if (t > 1.f - 1.5f * dt) c += blepx_at((t - 1.f) * idt);
         for (k = 0, tau = t * idt; tau < 8.f && k < 16; k++, tau += idt) c += blepx_at(tau);
-        r += BLEPX_SIGN * c;
+        r += bk * c;
     }
     return r;
 }
 /* (out of line where it is called from many places: the code room; inline in osc_run's saw and pulse loops, the
  * common edges: no call frame per edge) */
-static SY_HOT __attribute__((noinline)) float blep(float t, float dt, float idt) { return blep_in(t, dt, idt); }
+static SY_HOT __attribute__((noinline)) float blep(float t, float dt, float idt, float bk) { return blep_in(t, dt, idt, bk); }
 
 
 #define U2F 2.3283064e-10f              /* 2^-32 */
@@ -198,7 +196,7 @@ static inline __attribute__((always_inline)) float sin2pi_u(float t)
 #endif
 static const float sy_zero_blk[SY_BLOCK];   /* a block of +0: what a source that is off would have written */
 /* blep() of a phase ph (t its float): 0 without the call where it is surely 0 (osc_setup's window) */
-#define BLEP_PH(ph, t, o) ((uint32_t)((ph) - (o)->blo) < (o)->bspan ? 0.f : blep(t, (o)->dtw, (o)->idtw))
+#define BLEP_PH(ph, t, o) ((uint32_t)((ph) - (o)->blo) < (o)->bspan ? 0.f : blep(t, (o)->dtw, (o)->idtw, (o)->bk))
 /* (BLEP_PHI: blep inlined into osc_run's saw and pulse loops was tried in 0.26: fewer instructions per call, but the
  * loop spilled and osc_run ran 28 % more instructions on bank patch +30; back to the call) */
 #define BLEP_PHI(ph, t, o) BLEP_PH(ph, t, o)
@@ -310,10 +308,11 @@ static const float sy_zero_blk[SY_BLOCK];   /* a block of +0: what a source that
 #define P3_SUBQ 1                       /* (the sub's square over its quiet runs without the line: an equal expression) */
 #endif
 #if P3_SPAN
-typedef struct { float dt, idt, d8, e15, e1; } blk_t;   /* blep's constants: dt, 1 / dt, 8 dt, 1 - 1.5 dt, 1 - dt */
-static inline __attribute__((always_inline)) void blk_set(blk_t *k, float dt, float idt)
+typedef struct { float dt, idt, d8, e15, e1, bk; } blk_t;   /* blep's constants: dt, 1 / dt, 8 dt, 1 - 1.5 dt, 1 - dt,
+                                         * and the oscillator's step weight (sy_osc_t.bk) */
+static inline __attribute__((always_inline)) void blk_set(blk_t *k, float dt, float idt, float bk)
 {
-    k->dt = dt; k->idt = idt; k->d8 = 8.f * dt; k->e15 = 1.f - 1.5f * dt; k->e1 = 1.f - dt;
+    k->dt = dt; k->idt = idt; k->d8 = 8.f * dt; k->e15 = 1.f - 1.5f * dt; k->e1 = 1.f - dt; k->bk = bk;
 }
 #ifndef P3_BLEPW
 #define P3_BLEPW 1                      /* (0: the window samples through blep, no code added; 1 through blepw, one copy;
@@ -344,7 +343,7 @@ static inline __attribute__((always_inline)) float blep_wi(float t, const blk_t 
         tau = t * idt;
         if (tau < 8.f) c += blepx_at(tau);
     } else return 0.f;
-    return r + BLEPX_SIGN * c;
+    return r + k->bk * c;
 }
 #if P3_BLEPW == 1
 static SY_HOT __attribute__((noinline)) float blepw(float t, const blk_t *k) { return blep_wi(t, k); }
@@ -352,7 +351,7 @@ static SY_HOT __attribute__((noinline)) float blepw(float t, const blk_t *k) { r
 #elif P3_BLEPW
 #define BLEPW(t, k) blep_wi(t, k)
 #else
-#define BLEPW(t, k) blep(t, (k)->dt, (k)->idt)
+#define BLEPW(t, k) blep(t, (k)->dt, (k)->idt, (k)->bk)
 #endif
 /* the quiet samples ahead of a phase r = ph - blo inside the window's complement (r < span): r + j inc < span for j
  * below the result; rcp = (2^32 - 1) / inc, so the product rounds down (one sample short at worst) */
@@ -383,7 +382,7 @@ static SY_HOT __attribute__((noinline)) float osc_evt(uint32_t f, uint32_t d, in
 static SY_HOT __attribute__((noinline)) void osc_saw2(float *out, uint32_t ph, uint32_t inc, uint32_t d, float A, float C,
                                                     const blk_t *k, int half, int stride)
 {
-    const float sl = -2.f * (float)inc * U2F * (A + C), dt = k->dt, idt = k->idt;
+    const float sl = -2.f * (float)inc * U2F * (A + C), dt = k->dt, idt = k->idt, bk = k->bk;
     const int ns = C != 0.f ? 2 : 1;
     uint32_t p = ph;
     int i = 0, s;
@@ -415,7 +414,7 @@ static SY_HOT __attribute__((noinline)) void osc_saw2(float *out, uint32_t ph, u
                 float r = 0.f;
                 if (!(t > k->e15)) continue;
                 if (t > k->e1) { float u = (t - 1.f) / dt; r = u * u + u + u + 1.f; }
-                out[j0 + m] += g * (r + BLEPX_SIGN * blepx_at((t - 1.f) * idt));
+                out[j0 + m] += g * (r + bk * blepx_at((t - 1.f) * idt));
             }
             if (j0 + m < SY_BLOCK) {                    /* after it: the table read at the first sample's fraction,
                                          * STRIDE points (16 a sample: 1 / dt a cycle) on per sample, while t idt < 8 */
@@ -424,7 +423,7 @@ static SY_HOT __attribute__((noinline)) void osc_saw2(float *out, uint32_t ph, u
                 const float f = x0 - (float)i0;
                 int ix = i0 + stride * m;
                 for (; j0 + m < SY_BLOCK && ix < BLEPX_N - 1; m++, ix += stride) {
-                    float r = BLEPX_SIGN * (BLEPX[ix] + f * (BLEPX[ix + 1] - BLEPX[ix]));
+                    float r = bk * (BLEPX[ix] + f * (BLEPX[ix + 1] - BLEPX[ix]));
                     if (ix < 40) {                      /* (t < dt: the 2-point polyBLEP, its phase read as before) */
                         const float t = osc_evt(fj + (uint32_t)m * inc, d, hf);
                         if (t < dt) { float u = t / dt; r += u + u - u * u - 1.f; }
@@ -450,7 +449,7 @@ static inline __attribute__((always_inline)) void saw_span(const sy_osc_t *o, ui
 #endif
     blk_t k;
     int i = 0;
-    blk_set(&k, o->dtw, o->idtw);
+    blk_set(&k, o->dtw, o->idtw, o->bk);
     while (i < SY_BLOCK) {                              /* a sample as before; when quiet, the run after it */
         float t, s1, y0;
         uint32_t r1, r2;
@@ -628,7 +627,7 @@ static SY_HOT void osc_run(const sy_osc_t *o, uint32_t ph, float *out, const int
         else if ((P3_EV || ev) && q.bspan != 0u && q.inc != 0u && sy_absf((float)q.inc * U2F * q.idtw - 1.f) < 1e-5f) {   /* (a sample is
                                          * 1 / dt a cycle: osc_saw2 reads the table 16 points on per sample) */
             blk_t k;
-            blk_set(&k, q.dtw, q.idtw);
+            blk_set(&k, q.dtw, q.idtw, q.bk);
             osc_saw2(out, ph, q.inc, q.d, q.wsaw, -q.wsaw * q.c, &k, 0, 16);
         }
 #endif
@@ -782,7 +781,7 @@ static SY_HOT __attribute__((noinline)) void osc_sync_span(const sy_osc_t *o, ui
     float shold = *sholdp;
     int i = 0;
     blk_t k;
-    blk_set(&k, q2.dtw, q2.idtw);
+    blk_set(&k, q2.dtw, q2.idtw, q2.bk);
     while (i < SY_BLOCK) {                              /* a sample as vr_osc's sync loop; when quiet, the run after it */
         uint32_t q = ph2 += inc2, old = p1w, r1, rl, rd;
         float y0;
@@ -857,7 +856,7 @@ static inline __attribute__((always_inline)) void sync_pass_k(const sy_osc_t *o,
     const float ws = o->ws, w = o->wsaw, c = o->c, c1 = 1.f - o->c;
     blk_t k;
     int i;
-    blk_set(&k, o->dtw, o->idtw);
+    blk_set(&k, o->dtw, o->idtw, o->bk);
     for (i = 0; i < SY_BLOCK; i++) {
         const uint32_t ph = get_ph(pf, i), phl = get_ph(pfl, i);
         const float t = (float)ph * U2F, tl = (float)phl * U2F;
@@ -1111,9 +1110,8 @@ static inline __attribute__((always_inline)) void mix_sum_k(float *restrict xo, 
 static SY_HOT __attribute__((noinline)) void mix_sum(float *restrict xo, const float *xs, const float *o1b, const float *o2b,
                                                    const float *o3b, const float *k, int f)
 {
-    if (f == 3) mix_sum_k(xo, xs, o1b, o2b, o3b, k, 1, 1);
-    else if (f == 2) mix_sum_k(xo, xs, o1b, o2b, o3b, k, 0, 1);
-    else mix_sum_k(xo, xs, o1b, o2b, o3b, k, 1, 0);
+    if (f == 2) mix_sum_k(xo, xs, o1b, o2b, o3b, k, 0, 1);
+    else mix_sum_k(xo, xs, o1b, o2b, o3b, k, 0, 0);   /* (1.26: osc 3 no longer summed here, O3_POST) */
 }
 #endif
 #if P3_LPN
@@ -1199,7 +1197,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                 if ((P3_EV || b->tk) && bspan != 0u && sinc != 0u && sy_absf((float)sinc * U2F * idt - 0.5f) < 1e-5f) {    /* (P3_EV: lines and
                                          * jumps; dt is two samples: 8 points on per sample) */
                     blk_t k;
-                    blk_set(&k, dt, idt);
+                    blk_set(&k, dt, idt, SY_BLEPX_SIGN);
                     osc_saw2(xs, phs - SUB_SQ_C, sinc, 0x80000000u, wf, -wf, &k, 1, 8);
                     phs += sinc * (uint32_t)SY_BLOCK;
                 } else
@@ -1208,7 +1206,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                 if (bspan != 0u && sinc != 0u) {    /* (P3_SPAN: the quiet runs between the edges' windows) */
                     const uint32_t rcp = 0xFFFFFFFFu / sinc;
                     blk_t k;
-                    blk_set(&k, dt, idt);
+                    blk_set(&k, dt, idt, SY_BLEPX_SIGN);
                     i = 0;
                     while (i < SY_BLOCK) {      /* a sample as before; when quiet, the run after it */
                         uint32_t p, r1, r2;
@@ -1272,8 +1270,8 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                     u = (float)p * U2F;                         /* (the square a quarter behind the triangle) */
                     u2 = u + 0.5f;
                     if (u2 >= 1.f) u2 -= 1.f;  /* (u2 in [0.5, 1.5): as u2 - (float)(int)u2, without the conversions) */
-                    b1 = (uint32_t)(p - blo) < bspan ? 0.f : blep(u, dt, idt);
-                    b2 = (uint32_t)(p - blo2) < bspan ? 0.f : blep(u2, dt, idt);
+                    b1 = (uint32_t)(p - blo) < bspan ? 0.f : blep(u, dt, idt, SY_BLEPX_SIGN);
+                    b2 = (uint32_t)(p - blo2) < bspan ? 0.f : blep(u2, dt, idt, SY_BLEPX_SIGN);
                     xs[i] = wf * ((b1 - (u + u)) - (b2 - (u2 + u2)));   /* (2u as u + u: the same value) */
                 }
             } else {                    /* a naive triangle, its corners rounded by a 2-point polyBLAMP */
@@ -1355,7 +1353,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                     sync_pass(&q2, pf, pfl, o2b);
 #else
                     blk_t k;
-                    blk_set(&k, q2.dtw, q2.idtw);
+                    blk_set(&k, q2.dtw, q2.idtw, q2.bk);
                     if (q2.ws == 0.f) for (i = 0; i < SY_BLOCK; i++) o2b[i] = sync_saws(&q2, get_ph(pf, i), get_ph(pfl, i), &k);
                     else for (i = 0; i < SY_BLOCK; i++) {
                         const uint32_t p = get_ph(pf, i);
@@ -1494,21 +1492,20 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                 float lp2 = v->lp_osc2, xp2 = v->lp_x2;
                 for (i = 0; i < SY_BLOCK; i++) {
                     float x = xs[i] + g1 * o1b[i], x2 = g2 * o2b[i], y;
-                    if (o3) x2 += g3 * o3b[i];
                     y = oa * (x + xp) - ob * lp; xp = x; lp = y; xo[i] = lp;
-                    y = oa * (x2 + xp2) - ob * lp2; xp2 = x2; lp2 = y; xo2[i] = lp2;
+                    y = oa * (x2 + xp2) - ob * lp2; xp2 = x2; lp2 = y; xo2[i] = o3 ? lp2 + g3 * o3b[i] : lp2;
                 }
                 v->lp_osc2 = lp2; v->lp_x2 = xp2;
             } else
             if (tk_only) ;
             else
-            if (b->tk) for (i = 0; i < SY_BLOCK; i++) {    /* the sub and osc 3 as before, osc 1 and 2 from the ticks */
+            if (b->tk) for (i = 0; i < SY_BLOCK; i++) {    /* the sub as before, osc 1 and 2 from the ticks, osc 3
+                                         * after the low pass (O3_POST) */
                 float x = xs[i], y;
-                if (o3) x += g3 * o3b[i];
                 y = oa * (x + xp) - ob * lp;
                 xp = x;
                 lp = y;
-                xo[i] = lp + xt[i];
+                xo[i] = o3 ? lp + xt[i] + g3 * o3b[i] : lp + xt[i];
             } else
             if (!o3 && rg == 0.f)       /* (the common mix: no osc 3, no ring; the same sums) */
             for (i = 0; i < SY_BLOCK; i++) {
@@ -1529,7 +1526,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
 #else
                 const float k[8] = {rsub ? b->sub_gb : 1.f, rsub ? b->ring_s : 0.f, g1, g2, g3, rg, r1, r2};
 #endif
-                mix_sum(xo, xs, o1b, o2b, o3b, k, (o3 ? 1 : 0) | (rg != 0.f ? 2 : 0));
+                mix_sum(xo, xs, o1b, o2b, o3b, k, rg != 0.f ? 2 : 0);   /* (osc 3 after the low pass, O3_POST) */
 #if P3_LPN
                 if (b->noise_g != 0.f && !nzpost && b->f1x == 0.f && !b->dip
                     && !(v->click < (float)(CLKTAB_N - 1) && b->clk_g != 0.f)) {   /* (the noise straight into the mix) */
@@ -1544,6 +1541,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                     lp = y;
                     xo[i] = lp;
                 }
+                if (o3) for (i = 0; i < SY_BLOCK; i++) xo[i] += g3 * o3b[i];   /* (O3_POST) */
             }
 #else
 #if P3_MIX
@@ -1565,12 +1563,11 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
             for (i = 0; i < SY_BLOCK; i++) {
                 float x = xs[i], y;
                 x += g1 * o1b[i] + g2 * o2b[i];
-                if (o3) x += g3 * o3b[i];
                 if (rg != 0.f) x -= rg * (o1b[i] * r1) * (o2b[i] * r2);     /* the ring enters inverted against the mix */
                 y = oa * (x + xp) - ob * lp;    /* the top roll-off of the partly band-limited oscillators (bilinear) */
                 xp = x;
                 lp = y;
-                xo[i] = lp;
+                xo[i] = o3 ? lp + g3 * o3b[i] : lp;   /* (O3_POST) */
             }
 #endif
         }
@@ -2263,6 +2260,22 @@ static SY_HOT __attribute__((noinline)) void vr_amp(sy_voice_t *v, const sy_vblk
     }
 }
 
+/* the split routing's sides into the channels (synth.c split_pan): left = filter 2 + lambda (filter 1 - filter 2), right
+ * = filter 1 + mu (filter 2 - filter 1), lambda and mu across the block from the last block's; the channels' gains
+ * then as any voice's (vr_amp). Only where a side reaches the other channel (b->sx). */
+static __attribute__((noinline)) void split_mix(const sy_vblk_t *b, float *restrict yl, float *restrict yr)
+{
+    float l = b->sx0[0], r = b->sx0[1];
+    const float dl = (b->sx1[0] - l) * (1.f / (float)SY_BLOCK), dr = (b->sx1[1] - r) * (1.f / (float)SY_BLOCK);
+    int i;
+    for (i = 0; i < SY_BLOCK; i++) {
+        const float y1 = yl[i], y2 = yr[i], d = y1 - y2;
+        l += dl; r += dr;
+        yl[i] = y2 + l * d;
+        yr[i] = y1 - r * d;
+    }
+}
+
 SY_HOT void sy_voice_render_w(sy_synth *s, sy_voice_t *v, const sy_vblk_t *b, float *out_l, float *out_r, const float *in, int core)
 {
     sy_vwork_t *w = &sy_work.vw[core];
@@ -2281,6 +2294,9 @@ SY_HOT void sy_voice_render_w(sy_synth *s, sy_voice_t *v, const sy_vblk_t *b, fl
                                          * loops keep their pointers) */
 #ifdef SY_PROF
     t2 = core == 0 && sy_prof_clock ? sy_prof_clock() : 0u;
+#endif
+#if SPLIT_PAN
+    if (stereo && b->sx) SY_FAR(split_mix)(b, w->yl, w->yr);
 #endif
     vr_amp(v, b, w->yl, w->yr, stereo, out_l, out_r);
 #ifdef SY_PROF

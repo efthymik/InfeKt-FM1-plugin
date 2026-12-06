@@ -202,7 +202,7 @@
               {"id": "p115", "l": "FEEDBACK", "n": "DELAY / REVERB FEEDBACK"},
               {"id": "p116", "l": "RATE", "alt": "DECAY", "n": "DELAY RATE"},
               {"id": "p117", "l": "DEPTH", "alt": "ROOM", "t": "knobv", "n": "DELAY DEPTH"},
-              {"id": "p118", "l": "LFO SHAPE", "t": "combo", "w": 70, "ctx": "delay", "n": "DELAY LFO SHAPE"},
+              {"id": "p118", "l": "LFO SHAPE", "alt": "DAMPING", "t": "combo", "t2": "knobv", "w": 84, "n": "DELAY LFO SHAPE"},
               {"id": "p119", "l": "COLOUR", "n": "DELAY / REVERB COLOUR"},
               {"id": "reverbFull", "l": "FULL", "t": "toggle", "ctx": "reverb", "n": "REVERB FULL"}
             ]]}},

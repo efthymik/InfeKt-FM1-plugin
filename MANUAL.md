@@ -212,6 +212,8 @@ Because FM 3 uses oscillator 1's real waveform, changing oscillator 1's SHAPE (o
 
 `FE>FM` adds filter-envelope amount to the FM depth — the standard way to get a bright "zap" at the attack that settles into a stable tone.
 
+**The depth is an index.** The amount, `FE>FM`, LFO 2's `>FM` and the velocity FM amount are summed as modulation indices, not as raw amounts, and the sum is held within 0…32. The amount's law is the 1.26 measured curve (1 at 32, 4 at 64, 8 at 96, 16 at 127). `FM MODE` bytes above 12 read as FM 1; 5–12 read as INPUT. INPUT uses the amount alone (LFO 2 and velocity do not move it).
+
 > **NOTE** At high FM amounts the sidebands will alias; there is no anti-aliased FM here, by design. Some of the classic Virus FM sounds rely on that edge. If it is too much, back off the FM amount or use FM 1/2 rather than FM 3.
 
 ### 3.7 OSC 3
@@ -426,6 +428,8 @@ Not the same signal in both filters:
 
 BALANCE is a stereo balance with gain compensation — each side is lifted to make up for the pan law (about +2 dB at centre, more at the ends). This is the routing to use when you want two genuinely different sounds from one patch — a saw bass on the left and a noisy lead on the right, from one key.
 
+**Split panning (1.26).** The two sides are panned independently: filter 1's side and filter 2's side each follow the voice's PAN and the unison SPREAD. At PAN 64 with full spread they are hard left and right; at PAN 96 filter 1 is centred; at PAN 0 or 127 both sides sit on one side. With no unison, SPREAD still sets the width. The old fixed "filter 1 left, filter 2 right" description only holds at PAN 64 and full spread.
+
 Because it is really two paths, the saturation stage colours only the **left** side — filter 1's branch — which is exactly what you want from a split: a distorted bass on the left with a clean(er) lead on the right.
 
 ### 4.6 Saturation
@@ -632,7 +636,7 @@ A few things worth trying:
 | OCTAVES | 1 … 4 | how many octaves the sequence spans |
 | CLOCK | the clock table | step length |
 | LENGTH | 0 … 127 | gate length relative to the step |
-| SWING | 0 … 127 | swing amount — **stored but not used in this build** |
+| SWING | 0 … 127 | swing: delays the notes on the odd sixteenths |
 | HOLD | on/off | latch: the arp keeps playing after you release |
 | TEMPO | 63 … 190 | internal tempo in BPM when HOST BPM is off |
 
@@ -643,7 +647,8 @@ Details that matter:
 - **CHORD** plays every held note at once on each step, gated by LENGTH — a rhythmic chord stab rather than an arpeggio.
 - **RANDOM** picks any note of the (octave-expanded) sequence each step, so it can repeat.
 - **LENGTH at 127 is legato** — the step runs into the next one.
-- **SWING does nothing.** The parameter is stored in the patch, and the engine never reads it: no swing is implemented anywhere. Program swing with a host-side arpeggiator rather than with this control.
+- **SWING** delays the patterns' notes on the odd sixteenths by up to half a sixteenth at 127. It uses the same law at every clock; pattern 0 has no swing. The amount is stored in the patch and read by the engine.
+- **HOLD** latches the keys you let go, so the arpeggio keeps playing them. A key pressed after every key has been let go starts a new set; a key pressed while others are still down is added. The sustain pedal and HOLD work together: pedal up keeps the latched keys while HOLD is on. Turning HOLD or the arpeggiator off lets the latched keys go.
 - The arpeggiator runs on its **internal clock**, with the tempo from the patch's `TEMPO` or from the host when `HOST BPM` is on. It follows tempo only: there is no transport, bar or phase sync.
 - Turns on and off cleanly with notes held: turning the arp off lets the held keys sound as normal notes rather than leaving stuck voices.
 
@@ -702,6 +707,8 @@ The distortion here is the **post-mix** distortion — different from the per-vo
 
 A stereo chorus with a short delay line, one modulation LFO and a feedback path. Low DELAY with high FEEDBACK gets into flanger territory; long DELAY with a slow RATE is the lush widening chorus.
 
+**DEPTH** is the swing in frames: depth / 128 × 8 × DELAY. **MIX 127** is fully wet (dry 0). The 1.26 laws are measured from the firmware; the earlier build's depth was slightly larger at long delays.
+
 ### 9.4 Delay / Reverb
 
 One slot, chosen by MODE. The delay and the reverb **share the same memory**, so switching modes clears the tail (and the reverb restarts).
@@ -710,9 +717,9 @@ One slot, chosen by MODE. The delay and the reverb **share the same memory**, so
 |---|---|---|
 | TIME | delay time | pre-delay |
 | FEEDBK | delay feedback | reverb feedback (REV+FB modes) |
-| RATE | delay modulation rate | — |
-| DEPTH | delay modulation depth | — |
-| SHAPE | delay modulation waveform | — |
+| RATE | delay modulation rate | decay |
+| DEPTH | delay modulation depth | room |
+| SHAPE | delay modulation waveform | damping (A118, knob 0–127) |
 | COLOUR | tone of the repeats | tone of the reverb |
 | CLOCK | overrides TIME with a note value | pre-delay in note values |
 
@@ -727,11 +734,11 @@ One slot, chosen by MODE. The delay and the reverb **share the same memory**, so
 | 2:1, 4:3, 4:1, 8:7 | dual-tap delays with fixed left/right time ratios |
 | SYNC 1+1 … SYNC 5+5 | two taps on a sixteenth-note grid, at the ratio pairs in Appendix B |
 
-> **NOTE — the delay and the reverb share patch bytes.** TIME is also PREDLY, RATE is also DECAY, and DEPTH is also ROOM (as the panel labels show). Switching between a delay mode and a reverb mode does not reset them: the value you set for delay time becomes the reverb's pre-delay, and so on. That is how the engine works, and it means a patch that switches modes morphs continuously rather than jumping.
+> **NOTE — the delay and the reverb share patch bytes.** TIME is also PREDLY, RATE is also DECAY, DEPTH is also ROOM, and SHAPE is the reverb's damping (as the panel labels show). Switching between a delay mode and a reverb mode does not reset them: the value you set for delay time becomes the reverb's pre-delay, and so on. That is how the engine works, and it means a patch that switches modes morphs continuously rather than jumping.
 
 **SEND** is the wet level, and it also pulls the dry down near the top: dry stays at 1 up to send 96, falls to 0.47 at 112 and to 0 at 127. So SEND 127 is a 100% wet, send-only patch — the standard way to build a reverb-only or delay-only sound.
 
-Clock override: with CLOCK set, TIME is ignored and the delay time (or pre-delay) comes from the note value at the current tempo. For the reverb, the note value is halved until it fits the room's pre-delay line.
+Clock override: with CLOCK set, TIME is ignored and the delay time (or pre-delay) comes from the note value at the current tempo. For the reverb, the note value is halved until it fits the room's pre-delay line. Under a host tempo change the clocked delay time glides to the new tempo (a slow one-pole, about 5 s); the reverb pre-delay takes the new tempo immediately.
 
 > **NOTE — the delay line is only about 0.7 seconds long.** Free TIME tops out near 0.7 s. Clocked values longer than that do not extend it: they are **halved until they fit**. So at a slow tempo, `1 BAR` or `4 BARS` will not give you the note value you asked for — they collapse to the longest value that fits (a half, a quarter, …). If you need long clocked delays, use a faster tempo or accept the halving. The SYNC modes are halved the same way.
 
@@ -741,6 +748,7 @@ Clock override: with CLOCK set, TIME is ignored and the delay time (or pre-delay
 
 Four rooms, selected by ROOM (displayed 1–4). Values above 3 fall back to the fourth room — the init patch's raw value of 12 is therefore room 4. Within each room, DECAY sets the T60 from milliseconds to tens of seconds. The network is a feedback-delay network with diffusion, a modulated tail and a tone control.
 
+- **SHAPE is the damping in reverb modes.** In a delay mode the control is the LFO shape combo; in a reverb mode it becomes a DAMPING knob over the full 0–127 range. 0–1 leave the tail unchanged; from 2 up the highs decay faster, and from 96 the lows too. At decay 127 the tail is held. The damping is a parameter-only change: no extra per-sample cost.
 - **REV FULL** (ARP / SETTINGS) runs the network at full rate instead of half rate. Full rate is denser and brighter in the high end, and costs more CPU. When REV FULL is off, the reverb runs at half rate (23.4 kHz) with a decimating/interpolating filter — that is the engine's "half" mode.
 - **REV+FB modes always run half rate**, regardless of REV FULL.
 - The reverb's modulation is a single free-running triangle LFO that moves the modulated delay lines and the mixing rotations — it is on all the time, even in silence.
@@ -820,7 +828,7 @@ After the EQ comes the **BOOST** stage (`BOOST` + `TUNE` on the DISTORTION / BOO
 | Control | Meaning |
 |---|---|
 | KEY MODE | POLY, MONO 1, MONO 2, MONO 3, MONO 4, HOLD |
-| PORTA | portamento time (exponential in pitch, with a floor so the last semitone glides at a constant speed) |
+| PORTA | portamento time (the glide takes the same time whatever the interval; 0 is off) |
 | TRANSP | transpose, ±63 semitones (plain 12-TET; only the oscillator SEMITONE controls use just intonation) |
 | SMOOTH | STEP, GLIDE, STEP 2, GLIDE 2 |
 | BEND UP / BEND DN | pitch-bend range in semitones, default ±2 |
@@ -833,6 +841,8 @@ After the EQ comes the **BOOST** stage (`BOOST` + `TUNE` on the DISTORTION / BOO
 - **HOLD** — note-off is ignored: notes sustain indefinitely and accumulate as you play them. Clear them with all-notes-off (or leave the mode). This is a drone latch, not a "replace the chord" latch.
 
 **Max voices = 1 forces MONO 1 semantics** without changing the patch's KEY MODE byte.
+
+**PORTA** uses the 1.26 glide law: every interval takes the same time, on an exponential curve aimed past the target and stopped at it. Key modes 1 and 3 glide on every note; 2 and 4 glide on legato notes only. The first glide after a load starts from key 0, as in the firmware.
 
 In mono, a note played after the release has finished starts fresh; a note played while the release is still above a threshold continues with the same voices and the envelopes attack from where the release got to. That is why fast mono playing does not click or restart the oscillators.
 
@@ -858,8 +868,8 @@ With a full voice pool, the oldest released voice is taken first, then the oldes
 
 Two things here are worth knowing if you layer this instrument with anything else:
 
-- **The tuning carries a small offset that varies with the note** (roughly +5 cents at the bottom of the range, tapering to about +2 at the top). It is part of the engine's fixed tuning, not a deliberate "analogue drift" feature.
-- **Each note-on takes its own tiny tuning step.** A fixed pattern of 16 steps (about ±0.9 × the offset, so up to ±3 cents) is handed out one per note-on, whatever the key. Unison voices of one note share a step; a chord's notes take successive steps. So a held chord is very slightly spread, and repeated notes are never bit-identical.
+- **The tuning carries a small offset that varies with the note** (about +5.2 cents at the bottom of the range, tapering to about +1.7 at the top). It is part of the engine's fixed tuning, not a deliberate "analogue drift" feature.
+- **Each note-on takes its own tiny tuning step.** A fixed pattern of 16 steps (about ±0.9 × the offset, so up to ±3 cents) is handed out one per note-on, whatever the key. Unison voices of one note share a step; a chord's notes take successive steps. The counter starts one step before the first note (the first note after load takes the 0.244 step, the second the 1.0 step), matching the 1.26 firmware. So a held chord is very slightly spread, and repeated notes are never bit-identical.
 
 > **NOTE** Setting **PHASE** above 0 changes this: with an initial phase the tuning step becomes deterministic (a small fixed offset that scales with PHASE), so repeated notes become consistent and the chorus-like spread between notes disappears. That is the real reason to use PHASE on tight, machine-like sounds — not the attack transient, which is PUNCH's job.
 
@@ -878,6 +888,8 @@ A patch is the firmware's **256-byte dump**, plus a small extension:
 - **The shimmer extension** — eight shimmer values, twelve shimmer route bytes and a W GLIDE value, stored alongside the patch.
 
 Factory banks A and B are embedded and read-only; they load through the same patch model as anything else.
+
+Patches of format version 5 and 6 load like the 1.26 firmware: the three EQ gains (bytes B 92, 95 and 96) return to 64 and matrix slots 4–6 are off. Every other byte loads as stored. Version 7 loads as stored.
 
 ### 11.2 The "RAW BYTES" page
 

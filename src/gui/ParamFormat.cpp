@@ -29,18 +29,24 @@ ParamKind kindOf(int byte, bool reverb)
 {
     if (byte == 117)
         return reverb ? PK_ROOM : PK_NUM;   /* (DEPTH in a delay mode, ROOM in a reverb) */
+    if (byte == 118)
+        return reverb ? PK_NUM : kPatchMeta[byte].kind;   /* (SHAPE in a delay, DAMPING in a reverb) */
     return kPatchMeta[byte].kind;
 }
 
-bool hasNames(int byte)
+bool hasNames(int byte, bool reverb)
 {
-    return byte != 117 && kPatchMeta[byte].enumNames != nullptr && kPatchMeta[byte].enumCount > 0;
+    if (byte == 117 || (byte == 118 && reverb))
+        return false;
+    return kPatchMeta[byte].enumNames != nullptr && kPatchMeta[byte].enumCount > 0;
 }
 
 int uiMaximum(int byte, bool reverb)
 {
     if (byte == 117)
         return reverb ? 3 : 127;
+    if (byte == 118)
+        return reverb ? 127 : kPatchMeta[byte].uiMax;
     return kPatchMeta[byte].uiMax;
 }
 
@@ -72,7 +78,7 @@ juce::String formatValue(const juce::String& id, int v, bool reverb)
 {
     const int byte = patchByteOf(id);
     if (byte >= 0) {
-        if (hasNames(byte)) {
+        if (hasNames(byte, reverb)) {
             const auto& m = kPatchMeta[byte];
             if (v >= 0 && v < m.enumCount)
                 return m.enumNames[v];
@@ -191,7 +197,7 @@ std::vector<ComboEntry> comboEntries(const juce::String& id, int value, bool rev
         if (isWaveDropdownByte(byte))
             count = 65;
         else
-            count = hasNames(byte) ? uiMaximum(byte, reverb) + 1 : 2;
+            count = hasNames(byte, reverb) ? uiMaximum(byte, reverb) + 1 : 2;
     } else if (id == "s1") {
         count = 5;
     } else if (id == "s6") {

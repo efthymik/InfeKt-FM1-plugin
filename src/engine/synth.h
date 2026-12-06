@@ -41,6 +41,11 @@ extern "C" {
 #define SY_OPT_LATENCY 1u               /* faithful: note on -> sound after 2 blocks, the input route after 3 */
 #define SY_OPT_CLEAN_PITCH 2u           /* clean: the pitch interpolated per sample instead of held per block */
 #define SY_OPT_SOFTCLIP 4u              /* clean: a soft limiter instead of the hard clip at full scale */
+#ifndef SY_OSC_CLEAN
+#define SY_OSC_CLEAN 1                  /* osc 1 and 2's CLEAN mode (osc_clean, sy_cln_osc.inc's co_q blend) built
+                                         * in: the plugin keeps the runtime option. 0: ORIGINAL alone, the CLEAN
+                                         * share read as a constant 0 and its code left out by the compiler */
+#endif
 #if defined(HYB_MULTI) && !defined(SY_UNI_CAP)
 #define SY_UNI_CAP                      /* (the unison caps: synth.c uni_cap) */
 #endif
@@ -116,8 +121,9 @@ typedef struct {
     uint32_t lad_rng;                   /* mode 7's noise */
     float afl, afr;                     /* the amp x pan without the envelope at the end of the last block (the attack's level) */
     float g1, h1, g2, h2;               /* filter coefficients at the end of the last block */
-    float k1, k2, pg1, pg2;             /* resonance (2R) and passband gains (pg1, pg2: the last block's, sy_voice.c
-                                         * vr_filt; k1, k2 unused) */
+    float glo, k2, pg1, pg2;            /* glo: the glide's interval at its start (synth.c porta_step); k2: the
+                                         * split's pan at the last block (synth.c split_pan); pg1, pg2: the passband
+                                         * gains, the last block's (sy_voice.c vr_filt) */
     float inc1f, inc2f;                 /* clean pitch: the increments of the last block */
     uint8_t started;                    /* the interpolation endpoints are valid */
     uint8_t used;                       /* the voice has sounded (free-running phases continue from its last) */
@@ -242,8 +248,10 @@ typedef struct sy_synth {
     uint32_t arp_mark;                  /* the block whose phases the arp's release hands over */
     float fs, ifs, bdt;                 /* rate, 1/rate, seconds per block */
     uint32_t opt;
+#if SY_OSC_CLEAN
     float osc_clean;                    /* osc 1 and 2: 0 ORIGINAL (the default: as measured) .. 1 CLEAN (steps at their own
                                          * time, less aliasing; sy_cln_osc.inc) */
+#endif
     int max_voices;                     /* voice limit (<= SY_MAX_VOICES); a governor may lower it */
     /* ---- the per-instance engine context: the plugin's many instances share
      * nothing mutable (the engine's former file-scope statics live here) ---- */
@@ -261,6 +269,7 @@ typedef struct sy_synth {
     uint8_t bud;                        /* (sy_bud) a firmware's budget acts: no voice over the cap (0 here) */
     uint32_t dw_seed_c;                 /* (dw_seed) DET_WANDER's random (synth.c dw_tick) */
     uint32_t rv_clk;                    /* the reverb's pre-delay under the delay clock (sy_fx.c dl_par) */
+    float rv_bpm;                       /* the reverb's own tempo (sy_fx.c fx_vals; the delay's is dl_bpm) */
     float lad_lc_l2[9];                 /* log2 tables built once at sy_init (the analog modes' corners etc.) */
     float sat_h9_l2[9], sat_h10_l2[9];
     float sat_t_l2r[21], sat_hk_l2r[21];
@@ -320,6 +329,15 @@ typedef struct sy_synth {
     float xclk_arp;                     /* the arpeggiator's own frames per tick (gliding in after a start) */
     uint32_t xclk_n;                    /* ticks measured since the start */
     float bpm_now;                      /* this block's tempo (the clock's or the patch's) */
+    float xclk_wf;                      /* frames since the tick window began (counted a block at a time;
+                                         * < 0: none yet, the next tick starts one) */
+    float xclk_pw;                      /* frames per tick over whole windows (0: none yet) */
+    float dl_bpm;                       /* the delay's own tempo (sy_fx.c fx_vals) */
+    uint8_t xclk_ul;                    /* 1: the arpeggiator not locked to the MIDI clock's ticks (the host's
+                                         * DAW clock: no tick window, no lock) */
+    uint8_t xclk_wk, xclk_wl;           /* the tick window: its ticks so far, its length (6, 12, 24) */
+    uint8_t xclk_lf, xclk_lw, xclk_lp, xclk_ls;   /* ticks maybe lost in the last gaps; the ticks counted in so far in
+                                         * this window, in the last; 1: the last window held */
     uint8_t arp_vel[128];               /* the keys the arpeggiator holds (velocity) */
     uint8_t arp_ord[16], arp_n;         /* the same in the order played */
     uint8_t arp_chord_k[128];           /* the chord mode's sounding keys */
@@ -354,6 +372,8 @@ typedef struct sy_synth {
     volatile uint8_t fx_wake;           /* a patch byte set or a patch loaded since the render looked (part B's rest,
                                          * synth.c render2; the effects' rest, sy_fx_rest_begin: they run again) */
     uint8_t fx_rest;                    /* the effects at rest: their blocks skipped (sy_fx.c sy_fx_rest_*) */
+    uint8_t fx_why;                     /* the last thing that kept part A's chain awake (diagnostic; sy_fx.c) */
+    uint16_t fx_wakes;                  /* the times it left the rest since the start (diagnostic) */
     uint8_t fx_rc, fx_rz;               /* (this block checked; the last one's output all 0, its states kept) */
     int16_t fx_rn;                      /* (blocks in a row that changed nothing; below 0 a wait after a look) */
     sy_voice_t stat;                    /* input mode 2: the input through the filters, no note */
@@ -363,6 +383,7 @@ typedef struct sy_synth {
                                          * voice_block; sy_fx.c FXP) */
     uint8_t fx_mod;                     /* (one of fxm not 0) */
     uint8_t fx_tail, fx_vel, fx_key;    /* that voice has ended: fx_tail runs on its LFOs (fx_lfo), key, velocity */
+    uint32_t fx_age;                    /* the ended voice's start stamp (the matrix's random source 27+; fx_tail) */
     sy_lfo_t fx_lfo[3];
     float fxv[SY_FXN];                  /* the effects' parameters this block: pv + fxm, A 105-119 0..128, page B 0..127
                                          * (sy_fx.c fx_vals) */
