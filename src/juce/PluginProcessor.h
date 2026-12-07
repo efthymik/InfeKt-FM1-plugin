@@ -66,6 +66,8 @@ public:
 
     bool loadPatch(const Patch& patch, int8_t sourceBank, int8_t sourceSlot);
     void setPatchSource(int8_t sourceBank, int8_t sourceSlot);
+    juce::File getUserPatchFile() const { return userPatchFile_; }
+    void setUserPatchFile(const juce::File& file) { userPatchFile_ = file; }
     bool loadFactoryPatch(int bank, int slot);
     bool loadInitPatch();
     void getCurrentPatch(Patch& patch) const;
@@ -112,6 +114,7 @@ private:
     std::atomic<bool> bypass_{false};
     int8_t sourceBank_ = kSourceInit;
     int8_t sourceSlot_ = -1;
+    juce::File userPatchFile_;
     std::atomic<bool> loadingPatch_{false};
     std::atomic<bool> mirroring_{false};
     bool lastBypass_ = false;

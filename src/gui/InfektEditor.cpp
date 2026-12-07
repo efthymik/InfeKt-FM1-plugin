@@ -272,6 +272,9 @@ public:
           rawVisible_(rawVisible)
     {
         setOpaque(true);
+        currentUserFile_ = processor_.getSourceBank() == InfektJuceProcessor::kSourceUser
+                               ? processor_.getUserPatchFile()
+                               : juce::File();
 
         /* the delay / reverb mode relabels and dims controls on every page */
         if (auto* mode = processor_.parameters().getParameter("p112")) {
@@ -330,12 +333,17 @@ public:
         browser_.onPatchLoaded = [this] {
             /* A factory or init patch has no user file: SAVE must prompt, not
              * overwrite whatever user patch was loaded before. */
-            if (processor_.getSourceBank() != InfektJuceProcessor::kSourceUser)
+            if (processor_.getSourceBank() != InfektJuceProcessor::kSourceUser) {
                 currentUserFile_ = juce::File();
+                processor_.setUserPatchFile({});
+            }
             updateHeader();
             lcd_.setParam("PATCH LOADED", {});
         };
-        browser_.onUserPatchLoaded = [this](const juce::File& file) { currentUserFile_ = file; };
+        browser_.onUserPatchLoaded = [this](const juce::File& file) {
+            currentUserFile_ = file;
+            processor_.setUserPatchFile(file);
+        };
         browser_.onBankFileImport = [this](const juce::File& file) { importFile(file); };
         addChildComponent(browser_);
         addChildComponent(dialog_);
@@ -649,6 +657,7 @@ private:
                     processor_.loadPatch(parsed.patches.front().patch,
                                          InfektJuceProcessor::kSourceUser, -1);
                     currentUserFile_ = file;
+                    processor_.setUserPatchFile(file);
                     updateHeader();
                     lcd_.setParam("PATCH LOADED", file.getFileName());
                     return;
@@ -663,6 +672,7 @@ private:
         index = (index + direction + 256) % 256;
         if (processor_.loadFactoryPatch(index / 128, index % 128)) {
             currentUserFile_ = juce::File();
+            processor_.setUserPatchFile({});
             updateHeader();
             lcd_.setParam("PATCH LOADED", {});
         }
@@ -672,6 +682,7 @@ private:
     {
         processor_.loadInitPatch();
         currentUserFile_ = juce::File();
+        processor_.setUserPatchFile({});
         updateHeader();
         lcd_.setParam("INIT SAW", {});
     }
@@ -802,6 +813,7 @@ private:
         if (changeSource) {
             currentUserFile_ = file;
             processor_.setPatchSource(InfektJuceProcessor::kSourceUser, -1);
+            processor_.setUserPatchFile(file);
         }
         lcd_.setParam("SAVED", file.getFileName());
         updateHeader();
@@ -815,6 +827,7 @@ private:
             processor_.loadPatch(result.patches.front().patch,
                                  InfektJuceProcessor::kSourceUser, -1);
             currentUserFile_ = file;
+            processor_.setUserPatchFile(file);
             updateHeader();
             lcd_.setParam("IMPORTED", file.getFileName());
             break;
@@ -822,6 +835,7 @@ private:
             processor_.loadPatch(result.patches.front().patch,
                                  InfektJuceProcessor::kSourceUser, -1);
             currentUserFile_ = result.files.front();
+            processor_.setUserPatchFile(result.files.front());
             browser_.refresh();
             updateHeader();
             lcd_.setParam("IMPORTED BANK",

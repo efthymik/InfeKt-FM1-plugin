@@ -446,6 +446,9 @@ bool InfektJuceProcessor::getBoolParameter(const juce::String& id) const
 bool InfektJuceProcessor::loadPatch(const Patch& patch, int8_t sourceBank,
                                     int8_t sourceSlot)
 {
+    /* A new patch has no user file until its caller says which one it came
+     * from (the browser, the stepping arrows, an import). */
+    userPatchFile_ = juce::File();
     const FlagGuard guard(loadingPatch_);
 
     host_.setPatch(patch.bytes.data());
