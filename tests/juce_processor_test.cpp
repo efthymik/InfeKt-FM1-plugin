@@ -483,6 +483,24 @@ void testUserPatchStepping()
     infekt::Patch afterWrap;
     processor.getCurrentPatch(afterWrap);
     check(afterWrap == patches[0], "previous wraps inside the user bank");
+
+    /* Closing and reopening the editor must not lose the user bank's file:
+     * the processor keeps it, not the editor. */
+    editor.reset();
+    editor.reset(processor.createEditor());
+    infektEditor = dynamic_cast<InfektEditor*>(editor.get());
+    check(infektEditor != nullptr, "editor recreated for user stepping");
+    if (!infektEditor)
+        return;
+    next = findButton(*editor, ">");
+    check(next != nullptr, "preset arrows found after editor reopen");
+    if (!next)
+        return;
+    next->onClick();
+    infekt::Patch afterReopen;
+    processor.getCurrentPatch(afterReopen);
+    check(afterReopen == patches[1],
+          "next after editor reopen stays in the user bank");
 }
 
 void testBankImport()
