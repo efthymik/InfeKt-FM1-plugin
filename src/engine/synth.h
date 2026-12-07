@@ -349,6 +349,7 @@ typedef struct sy_synth {
     sy_steal_t *steal;                  /* (shared: used within one note-on) */
     int nv, v0;
     uint8_t pidx;                       /* 0 part A (it owns the delay / reverb), 1 part B */
+    float *sat_lut;                     /* the part's saturation curve of types 1-4 (A: sy_sat_lut) */
     int16_t send;                       /* part B: its send to A's delay / reverb, -1 its patch's (113) */
     uint8_t mx_on;                      /* part A: B sends this block (sy_fx.c) */
     float mx_wb;                        /* part A: B's send (the send law's wet) */
@@ -481,6 +482,7 @@ void sy_load_patch(sy_synth *s, const uint8_t *patch);
 void sy_set_param(sy_synth *s, int index, int value);       /* a patch byte, 0..255 */
 void sy_set_param_queued(sy_synth *s, int index, int value);   /* the same through the event queue (safe while an
                                                                 * interrupt renders) */
+int sy_midi_try(sy_synth *s, uint8_t status, uint8_t d1, uint8_t d2);
 void sy_midi(sy_synth *s, uint8_t status, uint8_t d1, uint8_t d2);
 void sy_set_max_voices(sy_synth *s, int n);   /* the voice limit (1..SY_MAX_VOICES): 1 forces mono (mono_mode),
                                                 * a governor may lower it; the sounding voices go on */

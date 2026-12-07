@@ -98,6 +98,10 @@ private:
                           int frames, const MidiEvent* events, int eventCount, bool input);
     void collectInput(float l, float r);
     void handleEvent(const MidiEvent& e);
+    void queueMidiEvent(const MidiEvent& e);
+    void pushMidiOverflow(const MidiEvent& e);
+    bool dropOldestNonCriticalMidi();
+    void drainMidiOverflow();
     void drainExternalMidi();
     void applyPendingPatch();
     void applyPendingParams();
@@ -135,6 +139,13 @@ private:
     std::array<MidiEvent, kExternalMidiCapacity> externalMidi_{};
     std::atomic<uint32_t> externalMidiWrite_{0};
     std::atomic<uint32_t> externalMidiRead_{0};
+
+    /* Host events that did not fit in the engine's queue: drained after each
+     * engine block.  Audio thread only. */
+    static constexpr uint32_t kMidiOverflowCapacity = 2048;
+    std::array<MidiEvent, kMidiOverflowCapacity> midiOverflow_{};
+    uint32_t midiOverflowRead_ = 0;
+    uint32_t midiOverflowWrite_ = 0;
 
     /* rates and resampling */
     double hostRate_ = kHardwareRate;

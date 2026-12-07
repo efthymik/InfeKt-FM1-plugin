@@ -1507,10 +1507,10 @@ static const float *fxq_dec(const sy_synth *s, int k)   /* the decaying state k 
     if (k < 48) return &s->eq_z[(k - 32) / 8][(k - 32) / 2 % 4][(k - 32) % 2];
     return &s->ch_fb[k - 48];
 }
-void sy_fx_snap(const sy_synth *s)      /* before the effects' block: what sy_fx_still compares with */
+void sy_fx_snap(sy_synth *s)      /* before the effects' block: what sy_fx_still compares with */
 {
     int k;
-    fxq_pos(s, fxq_p);
+    fxq_pos(s, s->work.fxq_p);
     for (k = 0; k < FXQ_ND; k++) s->work.fxq_d[k] = *fxq_dec(s, k);
 }
 static int fxq_small(const float *x, int n)

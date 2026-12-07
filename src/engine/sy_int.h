@@ -251,7 +251,7 @@ void sy_fx_rest_end(sy_synth *s, const float *l, const float *r);
 void sy_fx_rest_step(sy_synth *s, float *l, float *r);
 #endif
 #ifdef HYB_MULTI
-void sy_fx_snap(const sy_synth *s);     /* part B at rest (sy_fx.c, synth.c render2) */
+void sy_fx_snap(sy_synth *s);     /* part B at rest (sy_fx.c, synth.c render2) */
 int sy_fx_still(const sy_synth *s, const float *ol, const float *or_, const float *bl, const float *br);
 int sy_fx_buf_still(const sy_synth *s);
 void sy_fx_quiet(sy_synth *s, int sp, float *l, float *r);

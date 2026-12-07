@@ -475,6 +475,12 @@ bool InfektJuceProcessor::loadPatch(const Patch& patch, int8_t sourceBank,
     return true;
 }
 
+void InfektJuceProcessor::setPatchSource(int8_t sourceBank, int8_t sourceSlot)
+{
+    sourceBank_ = sourceBank;
+    sourceSlot_ = sourceSlot;
+}
+
 bool InfektJuceProcessor::loadFactoryPatch(int bank, int slot)
 {
     if (!factoryLoaded_ || bank < 0 || bank > 1 || slot < 0 || slot > 127)

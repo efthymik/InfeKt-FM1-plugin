@@ -801,7 +801,7 @@ private:
         }
         if (changeSource) {
             currentUserFile_ = file;
-            processor_.loadPatch(current, InfektJuceProcessor::kSourceUser, -1);
+            processor_.setPatchSource(InfektJuceProcessor::kSourceUser, -1);
         }
         lcd_.setParam("SAVED", file.getFileName());
         updateHeader();

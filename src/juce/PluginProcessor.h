@@ -65,6 +65,7 @@ public:
     juce::AudioProcessorParameter* getBypassParameter() const override;
 
     bool loadPatch(const Patch& patch, int8_t sourceBank, int8_t sourceSlot);
+    void setPatchSource(int8_t sourceBank, int8_t sourceSlot);
     bool loadFactoryPatch(int bank, int slot);
     bool loadInitPatch();
     void getCurrentPatch(Patch& patch) const;

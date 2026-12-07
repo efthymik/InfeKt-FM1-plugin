@@ -637,10 +637,10 @@ SY_COLD void sy_set_param(sy_synth *s, int i, int val)
 }
 
 /* ---- MIDI: queued for the block latency, applied at the start of a block */
-void sy_midi(sy_synth *s, uint8_t st, uint8_t d1, uint8_t d2)
+int sy_midi_try(sy_synth *s, uint8_t st, uint8_t d1, uint8_t d2)
 {
     sy_event_t *e;
-    if (s->ev_w - s->ev_r >= SY_EVQ) return;
+    if (s->ev_w - s->ev_r >= SY_EVQ) return 0;
     e = &s->evq[s->ev_w % SY_EVQ];
     e->at = s->block + ((s->opt & SY_OPT_LATENCY) ? (SY_PIPE_ON(s) ? 1u : 2u) : 0u);   /* (the effects' block later: one less here) */
     e->st = st; e->d1 = d1; e->d2 = d2;
@@ -648,6 +648,12 @@ void sy_midi(sy_synth *s, uint8_t st, uint8_t d1, uint8_t d2)
     __asm__ __volatile__("" ::: "memory");   /* the event is complete before the render (an interrupt) sees it */
 #endif
     s->ev_w++;
+    return 1;
+}
+
+void sy_midi(sy_synth *s, uint8_t st, uint8_t d1, uint8_t d2)
+{
+    (void)sy_midi_try(s, st, d1, d2);
 }
 
 void sy_set_param_queued(sy_synth *s, int i, int val)
@@ -3100,11 +3106,7 @@ static const float SAT_HK[22] = {0.00134041f, 0.00187658f, 0.00261381f, 0.003619
 static void ctl_cache_reset(sy_synth *s)
 {
     int i, j;
-#ifdef HYB_MULTI
-    bcs[0].fs = bcs[1].fs = 0.f;
-#else
     bc.fs = 0.f;                        /* (the rate's part is computed again at the next block) */
-#endif
     for (i = 0; i <= SY_MAX_VOICES; i++) {
         vc[i].st = MEMO_NONE; vc[i].fa = MEMO_NONE; vc[i].fb = -1.f;
         vc[i].dk = vc[i].k6r = vc[i].k2r = vc[i].wd = MEMO_NONE;

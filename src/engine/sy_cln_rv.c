@@ -1160,7 +1160,7 @@ static float rvq_lvl(int k)             /* the fade's gain after k of RVQ_FADE b
 }
 /* (RVQ_FADE above) a block with RV.qf set, after the block's wet gain g (from g + dg to g + SY_BLOCK dg over the block)
  * is made: the gain times the fade's from this block's start to its end; the clear after the last; the take-back */
-RVCOLD void rvq_fade(const uint8_t *p, float *g, float *dg)
+RVCOLD void rvq_fade(sy_synth *s, const uint8_t *p, float *g, float *dg)
 {
     const float g0 = *g, g1 = *g + (float)SY_BLOCK * *dg;
     float f0, f1;
@@ -1713,7 +1713,7 @@ RVR int hyb_rv_run(sy_synth *s, const uint8_t *p, int mode, float *l, float *r, 
 #if RVLF_FAST
     SY_FAR(rvlf_run)(s, xd, RV.pre);    /* (before rv_run: FULL high-passes xd in place) */
 #else
-    SY_FAR(rvlf_in)(xd);
+    SY_FAR(rvlf_in)(s, xd);
 #endif
 #endif
     rv_run(s, &q, xd, rv_yl, rv_yr);
@@ -1722,7 +1722,7 @@ RVR int hyb_rv_run(sy_synth *s, const uint8_t *p, int mode, float *l, float *r, 
     for (i = 0; i < SY_BLOCK; i++) rv_yl[i] = rv_yr[i] = 0.f;
 #endif
 #if !RVLF_FAST
-    SY_FAR(rvlf_block)(rv_yl, rv_yr, RV.pre);
+    SY_FAR(rvlf_block)(s, rv_yl, rv_yr, RV.pre);
 #endif
 #endif
 #if HYB_RV_BITS == 16 && !defined(HYB_RV_F16)
@@ -1773,7 +1773,7 @@ RVR int hyb_rv_run(sy_synth *s, const uint8_t *p, int mode, float *l, float *r, 
     }
 #endif
 #if RVQ_FADE
-    if (RV.qf) SY_FAR(rvq_fade)(p, &g, &dg);   /* (the 16-bit gate's fade, or its take-back) */
+    if (RV.qf) SY_FAR(rvq_fade)(s, p, &g, &dg);   /* (the 16-bit gate's fade, or its take-back) */
 #endif
 #if RV_LF && RVLF_FAST && RVLF_SPLINE
     {   /* the LF path's output: the spline's 16 frames a segment added to rv_yl, rv_yr (rvlf_cub; the same sums as

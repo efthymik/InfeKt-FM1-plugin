@@ -37,10 +37,11 @@ extern "C" {
 #define HYB_SHIM_LEND 1                 /* (the shimmer only while Bluetooth's memory is lent: the app's bt_lent) */
 #define HYB_RV_LEND_PRE 1536u           /* the shimmer's state: the bytes right below the lent ring (lend_check.py) */
 #endif
-#ifdef HYB_SHIMMER
+#ifndef HYB_SHIM_N
 #define HYB_SHIM_N 8                    /* its controls: AMOUNT, LAYERS, GRAIN, TONE; 4 MODULATION (1.18C45), 5 WIDTH
                                          * (1.18C47; DIRECT before, always 0); 6 TAIL (bit 0: 0 LIMITED, 1 FREE; bits
-                                         * 1-4 W GLIDE ^ 5, 1.18C47: 0 its default), 7 SWELL */
+                                         * 1-4 W GLIDE ^ 5, 1.18C47: 0 its default), 7 SWELL.  Kept defined without
+                                         * HYB_SHIMMER too: rvs_t is a typedef even when the member is left out. */
 #endif
 
 struct sy_synth;                        /* synth.h: the reverb's whole state is its member rv */

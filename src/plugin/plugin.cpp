@@ -641,6 +641,10 @@ tresult PLUGIN_API InfektProcessor::getParamValueByString(ParamID tag, TChar* st
                 return kResultOk;
             }
         }
+        if (m.kind == infekt::PK_UNI && s == "off") {
+            valueNormalized = 0.0;
+            return kResultOk;
+        }
 
         if (s.rfind("raw ", 0) == 0) {
             char* end = nullptr;
@@ -662,6 +666,7 @@ tresult PLUGIN_API InfektProcessor::getParamValueByString(ParamID tag, TChar* st
             case infekt::PK_BPM: plain -= 63; break;
             case infekt::PK_ROOM: plain -= 1; break;
             case infekt::PK_PLUS1: plain -= 1; break;
+            case infekt::PK_UNI: plain -= 1; break;
             default: break;
             }
             plain = clampInt(plain, 0, steps);

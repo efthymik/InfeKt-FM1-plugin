@@ -20,6 +20,18 @@ bool usableHostRate(double rate)
 }
 constexpr double kMinHostBpm = 1.0;
 constexpr double kMaxHostBpm = 1000.0;
+
+bool midiIsCritical(const MidiEvent& e)
+{
+    const uint8_t type = e.status & 0xF0;
+    if (type == 0x80) return true;                       /* note-off */
+    if (type == 0x90 && e.d2 == 0) return true;          /* note-on velocity 0 */
+    if (type == 0xB0) {
+        if (e.d1 == 120 || e.d1 == 121 || e.d1 == 123) return true;   /* all sound off / reset controllers / all notes off */
+        if (e.d1 == 64 && e.d2 < 64) return true;        /* sustain pedal released */
+    }
+    return e.status == 0xFF;                             /* reset */
+}
 }
 
 EngineHost::EngineHost()
@@ -144,6 +156,7 @@ void EngineHost::initEngine()
     lastHostTempoActive_ = false;
     externalMidiRead_.store(0, std::memory_order_relaxed);
     externalMidiWrite_.store(0, std::memory_order_relaxed);
+    midiOverflowRead_ = midiOverflowWrite_ = 0;
     std::memset(inBlockL_, 0, sizeof inBlockL_);
     std::memset(inBlockR_, 0, sizeof inBlockR_);
     std::memset(inAccL_, 0, sizeof inAccL_);
@@ -190,6 +203,7 @@ void EngineHost::reset()
     lastInput_ = false;
     externalMidiRead_.store(0, std::memory_order_relaxed);
     externalMidiWrite_.store(0, std::memory_order_relaxed);
+    midiOverflowRead_ = midiOverflowWrite_ = 0;
     std::memset(inBlockL_, 0, sizeof inBlockL_);
     std::memset(inBlockR_, 0, sizeof inBlockR_);
     std::memset(inAccL_, 0, sizeof inAccL_);
@@ -347,16 +361,72 @@ void EngineHost::midi(uint8_t status, uint8_t d1, uint8_t d2)
     externalMidiWrite_.store(w + 1, std::memory_order_release);
 }
 
+void EngineHost::pushMidiOverflow(const MidiEvent& e)
+{
+    if (midiOverflowWrite_ - midiOverflowRead_ >= kMidiOverflowCapacity) {
+        /* Keep note-offs and panic messages: drop an older non-critical event
+         * if there is one, otherwise drop this event. */
+        if (!midiIsCritical(e) || !dropOldestNonCriticalMidi())
+            return;
+    }
+    midiOverflow_[midiOverflowWrite_ % kMidiOverflowCapacity] = e;
+    ++midiOverflowWrite_;
+}
+
+bool EngineHost::dropOldestNonCriticalMidi()
+{
+    const uint32_t count = midiOverflowWrite_ - midiOverflowRead_;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (midiIsCritical(midiOverflow_[(midiOverflowRead_ + i) % kMidiOverflowCapacity]))
+            continue;
+        for (uint32_t j = i; j + 1 < count; ++j)
+            midiOverflow_[(midiOverflowRead_ + j) % kMidiOverflowCapacity] =
+                midiOverflow_[(midiOverflowRead_ + j + 1) % kMidiOverflowCapacity];
+        --midiOverflowWrite_;
+        return true;
+    }
+    return false;
+}
+
+void EngineHost::queueMidiEvent(const MidiEvent& e)
+{
+    if (midiOverflowRead_ != midiOverflowWrite_) {
+        drainMidiOverflow();
+        if (midiOverflowRead_ != midiOverflowWrite_) {
+            pushMidiOverflow(e);
+            return;
+        }
+    }
+    if (!synth_ || !sy_midi_try(synth_.get(), e.status, e.d1, e.d2))
+        pushMidiOverflow(e);
+}
+
+void EngineHost::drainMidiOverflow()
+{
+    if (!synth_)
+        return;
+    while (midiOverflowRead_ != midiOverflowWrite_) {
+        const MidiEvent& e = midiOverflow_[midiOverflowRead_ % kMidiOverflowCapacity];
+        if (!sy_midi_try(synth_.get(), e.status, e.d1, e.d2))
+            break;
+        ++midiOverflowRead_;
+    }
+}
+
 void EngineHost::drainExternalMidi()
 {
     if (!synth_)
         return;
     uint32_t r = externalMidiRead_.load(std::memory_order_relaxed);
     const uint32_t w = externalMidiWrite_.load(std::memory_order_acquire);
-    while (r != w) {
-        const auto& e = externalMidi_[r % kExternalMidiCapacity];
-        sy_midi(synth_.get(), e.status, e.d1, e.d2);
-        ++r;
+    /* Do not let external events overtake host events waiting in the overflow. */
+    if (midiOverflowRead_ == midiOverflowWrite_) {
+        while (r != w) {
+            const auto& e = externalMidi_[r % kExternalMidiCapacity];
+            if (!sy_midi_try(synth_.get(), e.status, e.d1, e.d2))
+                break;
+            ++r;
+        }
     }
     externalMidiRead_.store(r, std::memory_order_release);
 }
@@ -458,6 +528,7 @@ void EngineHost::process(const float* inL, const float* inR,
     }
 
     applyPendingResampling();
+    drainMidiOverflow();
     drainExternalMidi();
 
     const bool input = inL != nullptr || inR != nullptr;
@@ -513,6 +584,7 @@ void EngineHost::processDirect(const float* inL, const float* inR,
                       input ? inBlockL_ : nullptr, input ? inBlockR_ : nullptr);
             fifoRead_ = 0;
             fifoCount_ = kBlock;
+            drainMidiOverflow();
         }
 
         const int n = std::min(fifoCount_, frames - pos);
@@ -567,6 +639,7 @@ void EngineHost::processConverted(const float* inL, const float* inR,
             sy_render(synth_.get(), blockL_, blockR_,
                       input ? inBlockL_ : nullptr, input ? inBlockR_ : nullptr);
             outRs_.push(blockL_, blockR_, kBlock);
+            drainMidiOverflow();
         }
 
         float l, r;
@@ -585,14 +658,15 @@ void EngineHost::processConverted(const float* inL, const float* inR,
 
 void EngineHost::handleEvent(const MidiEvent& e)
 {
-    sy_midi(synth_.get(), e.status, e.d1, e.d2);
     /* The engine writes a controller 0..119 (not the mod wheel or the pedal)
      * into its patch byte (synth.c apply_event): mirror it, so the patch a
-     * host saves holds it too. */
+     * host saves holds it too.  Do this before queueing: a deferred event must
+     * still update the patch immediately. */
     if ((e.status & 0xF0) == 0xB0 && e.d1 < 120 && e.d1 != 1 && e.d1 != 64) {
         patch_[e.d1].store(static_cast<uint8_t>(e.d2 & 0x7F), std::memory_order_relaxed);
         ccEdits_.fetch_add(1, std::memory_order_release);
     }
+    queueMidiEvent(e);
 }
 
 } // namespace infekt
