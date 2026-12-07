@@ -149,6 +149,29 @@ int main()
         return 1;
     }
 
+    /* UNISON's displayed value is raw + 1, with OFF for raw 0. */
+    String128 uni2, uniOff, uni12;
+    p.getParamStringByValue(97, 1.0 / 127.0, uni2);
+    if (textOf(uni2) != "2" ||
+        p.getParamValueByString(97, uni2, parsed) != kResultOk ||
+        std::fabs(parsed - 1.0 / 127.0) > 1.0e-9) {
+        std::fprintf(stderr, "unison numeric round-trip failed: '%s' %.6f\n",
+                     textOf(uni2).c_str(), parsed);
+        return 1;
+    }
+    UString(uniOff, 128).fromAscii("OFF");
+    if (p.getParamValueByString(97, uniOff, parsed) != kResultOk ||
+        std::fabs(parsed) > 1.0e-9) {
+        std::fprintf(stderr, "unison OFF parsing failed: %.6f\n", parsed);
+        return 1;
+    }
+    UString(uni12, 128).fromAscii("12");
+    if (p.getParamValueByString(97, uni12, parsed) != kResultOk ||
+        std::fabs(parsed - 11.0 / 127.0) > 1.0e-9) {
+        std::fprintf(stderr, "unison 12 parsing failed: %.6f\n", parsed);
+        return 1;
+    }
+
     /* Pitch bend through the MIDI parameter must equal an EngineHost pitch bend. */
     p.setParamNormalized(2000 + kPitchBend, 1.0);
     infekt::EngineHost ref;

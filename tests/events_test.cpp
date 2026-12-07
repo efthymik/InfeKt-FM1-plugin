@@ -7,6 +7,7 @@
 #include "init_patch.h"
 
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -47,6 +48,45 @@ bool check(bool ok, const char* what)
     return ok;
 }
 
+/* More than SY_EVQ events before the first render: the note-off at the end
+ * must still reach the engine, not be dropped with the burst. */
+bool noteOffAfterBurstIsApplied()
+{
+    infekt::EngineHost host;
+    host.prepare(44100.0);
+
+    uint8_t patch[256];
+    std::memcpy(patch, INIT_PATCH, sizeof patch);
+    patch[61] = 127;   /* AE_S: hold the note */
+    patch[63] = 0;     /* AE_R: release at once */
+    patch[112] = 0;    /* no delay/reverb tail */
+    patch[113] = 0;
+    host.setPatch(patch);
+
+    std::vector<MidiEvent> events;
+    MidiEvent e{};
+    e.status = 0x90; e.d1 = 60; e.d2 = 100;
+    events.push_back(e);
+    for (int i = 0; i < 80; ++i) {
+        e.status = 0xB0; e.d1 = 1; e.d2 = 0;   /* mod wheel: no patch byte */
+        events.push_back(e);
+    }
+    e.status = 0x80; e.d1 = 60; e.d2 = 0;
+    events.push_back(e);
+
+    float l[128], r[128];
+    host.process(nullptr, nullptr, l, r, 128, events.data(), static_cast<int>(events.size()));
+
+    double tail = 0.0;
+    for (int b = 0; b < 16; ++b) {
+        host.process(nullptr, nullptr, l, r, 128, nullptr, 0);
+        if (b >= 8)
+            for (int i = 0; i < 128; ++i)
+                tail += static_cast<double>(l[i]) * l[i] + static_cast<double>(r[i]) * r[i];
+    }
+    return tail < 1.0e-9;
+}
+
 } // namespace
 
 int main()
@@ -57,6 +97,7 @@ int main()
     ok &= check(energyAfterNote(128, 100, 64) > 0.0, "a note at offset 100 of a 128-frame call sounds");
     ok &= check(energyAfterNote(512, 450, 16) > 0.0, "a note at offset 450 of a 512-frame call sounds");
     ok &= check(energyAfterNote(37, 30, 256) > 0.0, "a note at offset 30 of a 37-frame call sounds");
+    ok &= check(noteOffAfterBurstIsApplied(), "a note-off after a queue-filling burst is applied");
 
     /* A controller 0..119 is a patch byte: process() mirrors it. */
     {

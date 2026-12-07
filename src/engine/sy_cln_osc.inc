@@ -1340,6 +1340,7 @@ static SY_HOT __attribute__((noinline)) void co_push(co_scr *Z, co_pst *P, int k
     int m;
     if (!Z->S.ring)
         for (m = P->i; m < e && ta < lim; m++, ta += rr) {   /* (ta >= 0: a step taken at its tick) */
+            if (ta < 0.f) continue;   /* (a future step past the record's room: not born yet) */
             const int j = (int)ta;
             T[m & (CO_PH - 1)] += gv * (C->gn[j] + (ta - (float)j) * (C->gn[j + 1] - C->gn[j]));
         }
@@ -1347,6 +1348,7 @@ static SY_HOT __attribute__((noinline)) void co_push(co_scr *Z, co_pst *P, int k
     else if (P->hb[k]) {                /* (co_runs: H, the step's slope sum, the other's sine slope's factor) */
         float *const H = P->hb[k];
         for (m = P->i; m < e && ta < lim; m++, ta += rr) {
+            if (ta < 0.f) continue;
             const int j = (int)ta, b = m & (CO_PH - 1);
             const float f = ta - (float)j, gr = CR->gn[j] + f * (CR->gn[j + 1] - CR->gn[j]);
             const float hv = gr * (CO_LAT - ta) - (CR->bn[j] + f * (CR->bn[j + 1] - CR->bn[j]));
@@ -1358,6 +1360,7 @@ static SY_HOT __attribute__((noinline)) void co_push(co_scr *Z, co_pst *P, int k
 #endif
     else
         for (m = P->i; m < e && ta < lim; m++, ta += rr) {   /* (the ring's response at the same tick: co_g, co_bm) */
+            if (ta < 0.f) continue;
             const int j = (int)ta, b = m & (CO_PH - 1);
             const float f = ta - (float)j, gr = CR->gn[j] + f * (CR->gn[j + 1] - CR->gn[j]);
             T[b] += gv * (C == CR ? gr : C->gn[j] + f * (C->gn[j + 1] - C->gn[j]))
@@ -1381,7 +1384,7 @@ static SY_HOT __attribute__((noinline)) void co_pushq(co_scr *Z, co_pst *P, int 
     if (b <= P->h0[(pf ? 2 : 0) + k] + 0.1f) return;   /* (pushed before: an earlier event's) */
     if (b > *h) *h = b;
     for (m = P->i; m < e && ta < lim; m++) {
-        T[m & mk] += gv * co_gk(ta, KX);
+        if (ta >= 0.f) T[m & mk] += gv * co_gk(ta, KX);
         if (pf) {
             int n = 0;
             cc += r; if (cc >= 1.f) { cc -= 1.f; n++; }
@@ -1428,6 +1431,7 @@ static __attribute__((noinline)) void co_pushr(co_scr *Z, co_pst *P, int k, floa
     const int e = P->i + CO_PH < SY_BLOCK ? P->i + CO_PH : SY_BLOCK;
     int m;
     for (m = P->i; m < e && ta < lim; m++, ta += rr) {
+        if (ta < 0.f) continue;
         const int j = (int)ta;
         const float f = ta - (float)j;
         T[m & (CO_PH - 1)] -= rq * ((CR->gn[j] + f * (CR->gn[j + 1] - CR->gn[j])) * (CO_LAT - ta)
