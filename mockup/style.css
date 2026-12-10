@@ -12,6 +12,8 @@ html, body { margin: 0; height: 100%; background: #06080b; font-family: "Manrope
 #bar { position: fixed; inset: 0 0 auto 0; height: 34px; display: flex; gap: 14px; align-items: center; padding: 0 12px;
   background: #000; border-bottom: 1px solid #222; font: 500 13px system-ui, sans-serif; color: #aaa; z-index: 10; }
 #bar b { color: #ddd; }
+#bar label { display: flex; align-items: center; gap: 4px; white-space: nowrap; flex: 0 0 auto; }
+#bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #bar select { font: inherit; color: #ddd; background: #111; border: 1px solid #333; border-radius: 4px; padding: 2px 4px; }
 #stage { position: absolute; inset: 34px 0 0 0; overflow: auto; display: grid; place-items: center; }
 #screen { position: relative; }
@@ -31,9 +33,10 @@ html, body { margin: 0; height: 100%; background: #06080b; font-family: "Manrope
 
 .sec { background: var(--panel); border: 1px solid var(--panelLine); border-radius: 4px; }
 .sechead { background: var(--panelHead); border-bottom: 1px solid var(--panelLine); border-radius: 3px 3px 0 0; }
-.ctl.off { opacity: .35; }
+/* muted controls: grayed out, live value arcs included */
+.ctl.off { opacity: .35; filter: grayscale(.7); }
 .combo { appearance: none; background: var(--well); border: 1px solid var(--wellLine); border-radius: 3px; color: var(--wellText);
-  font-family: Manrope; font-weight: 700; padding: 0 16px 0 6px; cursor: pointer; }
+  font-family: Manrope; font-weight: 700; padding: 0 8px; cursor: pointer; }
 .combo:hover { border-color: var(--knobRimHot); }
 .combo option { background: #1b2129; color: #eef2f7; }
 .led { background: var(--led); border: 1px solid var(--wellLine); border-radius: 3px; cursor: pointer; padding: 0; }
@@ -56,23 +59,20 @@ svg.k { position: absolute; cursor: ns-resize; overflow: visible; }
 #bar b, #bar span { white-space: nowrap; }
 
 /* WAVE is a dropdown, not a knob. */
-.wavecombo { display: flex !important; align-items: center; justify-content: space-between; gap: 4px;
+.wavecombo { display: flex !important; align-items: center; justify-content: center; gap: 4px;
   text-align: left; font-size: 11px; letter-spacing: .01em; }
 .wavecombo .wave-value { position: static !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wavecombo .wave-caret { position: static !important; flex: 0 0 auto; color: var(--arrow); font-size: 9px; line-height: 1; }
 
-/* VOICES is a horizontal drag field: the reference's "3v" strip, not a knob. */
+/* numeric drag fields share the knob's square footprint */
 .numfield { display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: var(--well); border: 1px solid var(--wellLine); border-radius: 2px;
   cursor: ns-resize; user-select: none; }
 .numfield:hover, .numfield:active { border-color: var(--accent); }
 .numfield-value { position: static !important; font-family: Manrope; font-weight: 700; font-size: 13px;
-  color: var(--title); line-height: 1; }
-.numfield-grip { position: absolute !important; left: 10px; right: 10px; bottom: 6px; height: 1px;
-  border-top: 1px dashed var(--hint); opacity: .45; pointer-events: none; }
+  color: var(--wellText); line-height: 1; }
 .numfield-input { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important;
   z-index: 2; padding: 0 !important; border: 1px solid var(--accent) !important; border-radius: 2px;
-  background: var(--well); color: var(--title); text-align: center; outline: none;
+  background: var(--well); color: var(--wellText); text-align: center; outline: none;
   font-family: Manrope; font-weight: 700; font-size: 13px; cursor: text; }
 .numfield-input::-webkit-outer-spin-button, .numfield-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 

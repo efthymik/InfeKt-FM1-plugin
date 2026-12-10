@@ -10,6 +10,7 @@ namespace infekt::gui::paths {
 
 struct AppSettings {
     juce::String uiScale = "auto";
+    juce::String gui = "tactile";
     juce::String chrome = "frameless-cards";
     juce::String colorway = "cobalt";
     bool showRawPatchBytes = false;

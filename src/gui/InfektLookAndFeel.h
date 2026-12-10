@@ -121,6 +121,10 @@ public:
                           float pos, float startAngle, float endAngle,
                           juce::Slider& slider) override
     {
+        if (tactile()) {
+            drawTactileRotary(g, x, y, width, height, pos, startAngle, endAngle, slider);
+            return;
+        }
         const float size = static_cast<float>(juce::jmin(width, height));
         const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f,
                                    static_cast<float>(y) + static_cast<float>(height) * 0.5f);
@@ -175,6 +179,10 @@ public:
                           float sliderPos, float, float, juce::Slider::SliderStyle,
                           juce::Slider& slider) override
     {
+        if (tactile()) {
+            drawTactileLinear(g, x, y, width, height, sliderPos, slider);
+            return;
+        }
         const auto bounds = juce::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
                                                    static_cast<float>(width), static_cast<float>(height));
         const float cy = bounds.getCentreY();
@@ -206,6 +214,10 @@ public:
     void drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&,
                               bool highlighted, bool down) override
     {
+        if (tactile()) {
+            drawTactileButton(g, b, highlighted, down);
+            return;
+        }
         auto r = b.getLocalBounds().toFloat();
         if (static_cast<bool>(b.getProperties()["tab"])) {
             const bool on = b.getToggleState();
@@ -250,6 +262,10 @@ public:
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b,
                           bool highlighted, bool) override
     {
+        if (tactile()) {
+            drawTactileToggle(g, b, highlighted);
+            return;
+        }
         const auto r = b.getLocalBounds().toFloat().reduced(0.5f);
         g.setColour(colour(palette().led));
         g.fillRoundedRectangle(r, 3.0f);
@@ -262,27 +278,24 @@ public:
     void drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int,
                       juce::ComboBox& box) override
     {
+        if (tactile()) {
+            drawTactileCombo(g, width, height, box);
+            return;
+        }
         const auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width),
                                               static_cast<float>(height)).reduced(0.5f);
         g.setColour(colour(palette().well));
         g.fillRoundedRectangle(r, 3.0f);
         g.setColour(colour(box.isMouseOver(true) ? palette().knobRimHot : palette().wellLine));
         g.drawRoundedRectangle(r, 3.0f, 1.0f);
-
-        juce::Path arrowPath;
-        const float ax = static_cast<float>(width) - 9.0f, ay = static_cast<float>(height) * 0.5f;
-        arrowPath.startNewSubPath(ax - 3.5f, ay - 1.75f);
-        arrowPath.lineTo(ax, ay + 1.75f);
-        arrowPath.lineTo(ax + 3.5f, ay - 1.75f);
-        g.setColour(colour(palette().arrow));
-        g.strokePath(arrowPath, juce::PathStrokeType(1.4f));
+        /* no dropdown arrow: the approved mockup has a clean well */
     }
 
     void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override
     {
-        label.setBounds(1, 1, juce::jmax(0, box.getWidth() - 16), box.getHeight() - 2);
+        label.setBounds(1, 1, juce::jmax(0, box.getWidth() - 8), box.getHeight() - 2);
         label.setFont(getComboBoxFont(box));
-        label.setBorderSize(juce::BorderSize<int>(0, 5, 0, 0));
+        label.setBorderSize(juce::BorderSize<int>(0, 8, 0, 4));
         label.setJustificationType(juce::Justification::centredLeft);
         label.setColour(juce::Label::textColourId, box.findColour(juce::ComboBox::textColourId));
     }
@@ -296,10 +309,249 @@ public:
             ? juce::Rectangle<int>(x + 3, y + thumbStart, width - 6, thumbSize)
             : juce::Rectangle<int>(x + thumbStart, y + 3, thumbSize, height - 6);
         g.setColour(colour(palette().wellLine));
-        g.fillRoundedRectangle(thumb.toFloat(), 3.0f);
+        g.fillRoundedRectangle(thumb.toFloat(), tactile() ? 2.0f : 3.0f);
+    }
+
+    void fillTextEditorBackground(juce::Graphics& g, int width, int height,
+                                  juce::TextEditor& editor) override
+    {
+        if (!tactile()) {
+            juce::LookAndFeel_V4::fillTextEditorBackground(g, width, height, editor);
+            return;
+        }
+        auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width),
+                                        static_cast<float>(height)).reduced(0.5f);
+        g.setColour(colour(palette().well));
+        g.fillRoundedRectangle(r, 2.0f);
+        juce::ColourGradient shade(juce::Colours::black.withAlpha(0.45f), 0.0f, r.getY(),
+                                   juce::Colours::transparentBlack, 0.0f, r.getY() + 4.0f, false);
+        g.setGradientFill(shade);
+        g.fillRoundedRectangle(r, 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.03f));
+        g.fillRect(r.getX() + 1.0f, r.getBottom() - 1.0f, r.getWidth() - 2.0f, 1.0f);
+    }
+
+    void drawTextEditorOutline(juce::Graphics& g, int width, int height,
+                               juce::TextEditor& editor) override
+    {
+        if (!tactile()) {
+            juce::LookAndFeel_V4::drawTextEditorOutline(g, width, height, editor);
+            return;
+        }
+        auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width),
+                                        static_cast<float>(height)).reduced(0.5f);
+        g.setColour(colour(editor.hasKeyboardFocus(true) ? palette().accent : palette().wellLine));
+        g.drawRoundedRectangle(r, 2.0f, 1.0f);
     }
 
 private:
+    bool tactile() const { return appearance_.skin == Skin::tactile; }
+
+    void drawTactileRotary(juce::Graphics& g, int x, int y, int width, int height,
+                            float pos, float startAngle, float endAngle,
+                            juce::Slider& slider)
+    {
+        const float size = static_cast<float>(juce::jmin(width, height));
+        const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f,
+                                   static_cast<float>(y) + static_cast<float>(height) * 0.5f);
+        const float r = size * 0.425f, stroke = size * 0.07f;
+        const juce::PathStrokeType arcStroke(stroke, juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded);
+
+        /* soft drop shadow under the flat cap */
+        const float shadowR = size * 0.36f;
+        const float shadowCy = c.y + size * 0.045f;
+        juce::ColourGradient shadow(juce::Colours::black.withAlpha(0.38f), c.x, shadowCy,
+                                    juce::Colours::transparentBlack, c.x, shadowCy + shadowR, true);
+        shadow.addColour(0.62, juce::Colours::black.withAlpha(0.38f));
+        g.setGradientFill(shadow);
+        g.fillEllipse(c.x - shadowR, shadowCy - shadowR, shadowR * 2.0f, shadowR * 2.0f);
+
+        juce::Path trackPath;
+        trackPath.addCentredArc(c.x, c.y, r, r, 0.0f, startAngle, endAngle, true);
+        g.setColour(juce::Colour(0xffacb6c4u).withAlpha(0.26f));
+        g.strokePath(trackPath, arcStroke);
+
+        const float angle = startAngle + pos * (endAngle - startAngle);
+        float from = startAngle;
+        if (static_cast<bool>(slider.getProperties()["bipolar"])) {
+            const double lo = slider.getMinimum(), hi = slider.getMaximum();
+            const float mid = hi > lo ? static_cast<float>((64.0 - lo) / (hi - lo)) : 0.5f;
+            from = startAngle + mid * (endAngle - startAngle);
+        }
+        if (std::abs(angle - from) > 0.01f) {
+            juce::Path valuePath;
+            valuePath.addCentredArc(c.x, c.y, r, r, 0.0f, juce::jmin(from, angle),
+                                    juce::jmax(from, angle), true);
+            g.setColour(colour(palette().accent).withAlpha(0.13f));
+            g.strokePath(valuePath, juce::PathStrokeType(stroke * 2.2f,
+                                                          juce::PathStrokeType::curved,
+                                                          juce::PathStrokeType::rounded));
+            g.setColour(colour(palette().accent).withAlpha(0.26f));
+            g.strokePath(valuePath, juce::PathStrokeType(stroke * 1.4f,
+                                                          juce::PathStrokeType::curved,
+                                                          juce::PathStrokeType::rounded));
+            g.setColour(colour(palette().accent));
+            g.strokePath(valuePath, arcStroke);
+        }
+
+        /* 48-tick knurled skirt */
+        const int ticks = 48;
+        const float kr = size * 0.272f;
+        const float halfStep = juce::MathConstants<float>::twoPi / (ticks * 2.0f);
+        juce::Path knurl;
+        for (int i = 0; i < ticks; ++i) {
+            const float a0 = static_cast<float>(i) * juce::MathConstants<float>::twoPi
+                           / static_cast<float>(ticks);
+            knurl.addCentredArc(c.x, c.y, kr, kr, 0.0f, a0, a0 + halfStep, true);
+        }
+        g.setColour(juce::Colour(0xff0a0c0fu).withAlpha(0.6f));
+        g.strokePath(knurl, juce::PathStrokeType(size * 0.055f,
+                                                  juce::PathStrokeType::curved,
+                                                  juce::PathStrokeType::butt));
+
+        /* flat cap, dark outline and hairline top bevel */
+        const float body = size * 0.3f;
+        g.setColour(juce::Colour(0xff2c3036u));
+        g.fillEllipse(c.x - body, c.y - body, body * 2.0f, body * 2.0f);
+        g.setColour(juce::Colour(0xff0b0d10u));
+        g.drawEllipse(c.x - body, c.y - body, body * 2.0f, body * 2.0f, 1.0f);
+
+        juce::Path bevel;
+        bevel.addCentredArc(c.x, c.y, size * 0.288f, size * 0.288f, 0.0f,
+                            juce::degreesToRadians(-118.0f), juce::degreesToRadians(-8.0f), true);
+        const bool hot = slider.isMouseOverOrDragging()
+                      || static_cast<bool>(slider.getProperties()["hot"]);
+        g.setColour(juce::Colours::white.withAlpha(hot ? 0.38f : 0.10f));
+        g.strokePath(bevel, juce::PathStrokeType(1.2f, juce::PathStrokeType::curved,
+                                                  juce::PathStrokeType::rounded));
+
+        if (static_cast<bool>(slider.getProperties()["bipolar"])) {
+            g.setColour(juce::Colour(0xffc8d2deu).withAlpha(0.5f));
+            g.drawLine(c.x, c.y - size * 0.365f, c.x, c.y - size * 0.305f, 1.5f);
+        }
+
+        const float r0 = size * 0.09f, r1 = size * 0.26f;
+        g.setColour(colour(palette().pointer));
+        g.drawLine(c.x + std::sin(angle) * r0, c.y - std::cos(angle) * r0,
+                   c.x + std::sin(angle) * r1, c.y - std::cos(angle) * r1,
+                   juce::jmax(1.6f, size * 0.055f));
+    }
+
+    void drawTactileLinear(juce::Graphics& g, int x, int y, int width, int height,
+                            float sliderPos, juce::Slider& slider)
+    {
+        const auto bounds = juce::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
+                                                   static_cast<float>(width), static_cast<float>(height));
+        const float cy = bounds.getCentreY();
+        const auto trackRect = juce::Rectangle<float>(bounds.getX(), cy - 2.0f,
+                                                      bounds.getWidth(), 4.0f);
+        g.setColour(colour(palette().track));
+        g.fillRoundedRectangle(trackRect, 2.0f);
+        g.setColour(colour(palette().wellLine));
+        g.drawRoundedRectangle(trackRect.reduced(0.5f), 2.0f, 1.0f);
+
+        const double lo = slider.getMinimum(), hi = slider.getMaximum();
+        const float zero = bounds.getX() + bounds.getWidth()
+                         * static_cast<float>(hi > lo ? (64.0 - lo) / (hi - lo) : 0.5);
+        g.setColour(colour(palette().accent));
+        g.fillRect(juce::Rectangle<float>(juce::jmin(zero, sliderPos), cy - 2.0f,
+                                          std::abs(sliderPos - zero), 4.0f));
+        g.setColour(juce::Colour(0xff565d68u));
+        g.fillRect(juce::Rectangle<float>(zero, cy - 6.0f, 1.0f, 12.0f));
+
+        const auto handle = juce::Rectangle<float>(10.0f, 12.0f).withCentre({sliderPos, cy});
+        g.setColour(juce::Colour(0xff2e3339u));
+        g.fillRoundedRectangle(handle, 2.0f);
+        g.setColour(juce::Colour(0xff0b0d10u));
+        g.drawRoundedRectangle(handle.reduced(0.5f), 2.0f, 1.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.08f));
+        g.fillRect(handle.getX() + 1.0f, handle.getY() + 1.0f, handle.getWidth() - 2.0f, 1.0f);
+    }
+
+    void drawTactileButton(juce::Graphics& g, juce::Button& b,
+                            bool highlighted, bool down)
+    {
+        auto r = b.getLocalBounds().toFloat();
+        if (static_cast<bool>(b.getProperties()["tab"])) {
+            const bool on = b.getToggleState();
+            auto rr = r.reduced(0.5f);
+            juce::Path shape;
+            shape.addRoundedRectangle(rr.getX(), rr.getY(), rr.getWidth(), rr.getHeight(),
+                                      3.0f, 3.0f, true, true, false, false);
+            auto fill = colour(on ? palette().tabOn : palette().tab);
+            if (down)
+                fill = fill.darker(0.06f);
+            else if (highlighted)
+                fill = fill.brighter(0.08f);
+            g.setColour(fill);
+            g.fillPath(shape);
+            g.setColour(colour(on ? palette().tabOnLine : palette().tabLine));
+            g.strokePath(shape, juce::PathStrokeType(1.0f));
+            g.setColour(juce::Colours::white.withAlpha(0.04f));
+            g.fillRect(rr.getX() + 1.0f, rr.getY() + 0.5f, rr.getWidth() - 2.0f, 1.0f);
+            if (on) {
+                g.setColour(colour(palette().accent));
+                g.fillRoundedRectangle(r.getX() + 10.0f, r.getY(), r.getWidth() - 20.0f,
+                                       2.0f, 1.0f);
+            }
+            return;
+        }
+
+        auto rr = r.reduced(0.5f);
+        const bool toggled = b.getToggleState();
+        const bool primary = static_cast<bool>(b.getProperties()["primary"]);
+        auto fill = colour(toggled ? palette().tabOn : palette().button);
+        if (down)
+            fill = fill.darker(0.08f);
+        else if (highlighted)
+            fill = fill.brighter(0.08f);
+        g.setColour(fill);
+        g.fillRoundedRectangle(rr, 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        g.fillRect(rr.getX() + 1.0f, rr.getY() + 1.0f, rr.getWidth() - 2.0f, 1.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.25f));
+        g.fillRect(rr.getX() + 1.0f, rr.getBottom() - 2.0f, rr.getWidth() - 2.0f, 1.0f);
+        g.setColour(colour(primary ? palette().accent : palette().buttonLine));
+        g.drawRoundedRectangle(rr, 2.0f, 1.0f);
+    }
+
+    void drawTactileToggle(juce::Graphics& g, juce::ToggleButton& b, bool highlighted)
+    {
+        const auto r = b.getLocalBounds().toFloat().reduced(0.5f);
+        g.setColour(colour(palette().led));
+        g.fillRoundedRectangle(r, 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.05f));
+        g.fillRect(r.getX() + 1.0f, r.getY() + 1.0f, r.getWidth() - 2.0f, 1.0f);
+        g.setColour(colour(highlighted ? palette().knobRimHot : palette().buttonLine));
+        g.drawRoundedRectangle(r, 2.0f, 1.0f);
+
+        const bool on = b.getToggleState();
+        const auto bar = juce::Rectangle<float>(20.0f, 6.0f).withCentre(r.getCentre());
+        if (on) {
+            g.setColour(colour(palette().accent).withAlpha(0.45f));
+            g.fillRoundedRectangle(bar.expanded(1.5f), 3.0f);
+        }
+        g.setColour(colour(on ? palette().accent : palette().ledOff));
+        g.fillRoundedRectangle(bar, 2.0f);
+    }
+
+    void drawTactileCombo(juce::Graphics& g, int width, int height, juce::ComboBox& box)
+    {
+        auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width),
+                                        static_cast<float>(height)).reduced(0.5f);
+        g.setColour(colour(palette().well));
+        g.fillRoundedRectangle(r, 2.0f);
+        juce::ColourGradient shade(juce::Colours::black.withAlpha(0.45f), 0.0f, r.getY(),
+                                   juce::Colours::transparentBlack, 0.0f, r.getY() + 4.0f, false);
+        g.setGradientFill(shade);
+        g.fillRoundedRectangle(r, 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.03f));
+        g.fillRect(r.getX() + 1.0f, r.getBottom() - 1.0f, r.getWidth() - 2.0f, 1.0f);
+        g.setColour(colour(box.isMouseOver(true) ? palette().knobRimHot : palette().wellLine));
+        g.drawRoundedRectangle(r, 2.0f, 1.0f);
+    }
+
     Appearance appearance_;
 };
 

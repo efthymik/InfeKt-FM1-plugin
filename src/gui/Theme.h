@@ -25,7 +25,12 @@ struct SectionChrome {
     bool rowSeparators = false; // draw generic row separators
 };
 
+/* The tactile skin has its own fixed section chrome; the chrome setting is a
+ * flat-skin-only choice and is ignored while this is tactile. */
+enum class Skin { flat, tactile };
+
 struct Appearance {
+    Skin skin = Skin::flat;
     Palette palette;
     SectionChrome chrome;
 };
@@ -36,7 +41,13 @@ const SectionChrome& quietFramesChrome();
 const SectionChrome& framelessCardsChrome();
 const SectionChrome& hairlinesChrome();
 
-/* Unknown IDs fall back to frameless-cards / cobalt. */
+/* Unknown IDs fall back to tactile / frameless-cards / cobalt (the settings
+ * defaults); the two-argument form below is the original flat-only call. */
+Appearance resolveAppearance(const juce::String& guiId,
+                             const juce::String& chromeId,
+                             const juce::String& colorwayId);
+
+/* The two-argument form keeps the original flat-only behaviour. */
 Appearance resolveAppearance(const juce::String& chromeId,
                              const juce::String& colorwayId);
 
@@ -46,5 +57,6 @@ void setActiveAppearance(const Appearance& appearance);
 
 inline const Palette& palette() { return activeAppearance().palette; }
 inline const SectionChrome& chrome() { return activeAppearance().chrome; }
+inline bool isTactileSkin() { return activeAppearance().skin == Skin::tactile; }
 
 } // namespace infekt::gui

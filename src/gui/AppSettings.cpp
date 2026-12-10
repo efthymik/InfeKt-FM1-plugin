@@ -81,6 +81,16 @@ juce::String validScale(const juce::var& value)
     return "auto";
 }
 
+juce::String validGui(const juce::var& value)
+{
+    if (!value.isString())
+        return "tactile";
+    const auto text = value.toString();
+    if (text == "flat" || text == "tactile")
+        return text;
+    return "tactile";
+}
+
 juce::String validChrome(const juce::var& value)
 {
     if (!value.isString())
@@ -118,6 +128,7 @@ void setDefaults(juce::DynamicObject& object)
 {
     const AppSettings defaults;
     object.setProperty("uiScale", defaults.uiScale);
+    object.setProperty("gui", defaults.gui);
     object.setProperty("chrome", defaults.chrome);
     object.setProperty("colorway", defaults.colorway);
     object.setProperty("showRawPatchBytes", defaults.showRawPatchBytes);
@@ -173,6 +184,7 @@ AppSettings loadAppSettings()
     AppSettings settings;
     const auto object = readObject();
     settings.uiScale = validScale(object->getProperty("uiScale"));
+    settings.gui = validGui(object->getProperty("gui"));
     settings.chrome = validChrome(object->getProperty("chrome"));
     settings.colorway = validColorway(object->getProperty("colorway"));
     settings.showRawPatchBytes = validRawFlag(object->getProperty("showRawPatchBytes"));
@@ -196,6 +208,7 @@ bool saveAppSettings(const AppSettings& settings)
 {
     return writeSettings({
         {"uiScale", settings.uiScale},
+        {"gui", settings.gui},
         {"chrome", settings.chrome},
         {"colorway", settings.colorway},
         {"showRawPatchBytes", settings.showRawPatchBytes},

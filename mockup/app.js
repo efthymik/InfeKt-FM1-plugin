@@ -195,6 +195,19 @@ function showParam(c) {
 
 /* ------------------------------------------------------------ controls */
 const ctxControls = [];
+/* mockup-local FX gating (the shared layout table only flags FULL, LAYERS and
+ * TAIL): with the FX mode selector OFF everything mutes — the MODE selector
+ * too, as a muted state it stays clickable — and the delay clock only speaks
+ * in the delay mode. */
+const FX_OFF_MUTE = new Set(["p113", "p114", "p115", "p116", "p117", "p118", "p119", "p148", "reverbFull"]);
+function ctxOffFor(c) {
+  if (c.id === "p112") return () => state.p112 === 0;        /* the FX switch reads as off */
+  if (c.ctx === "reverb") return () => !isReverb();
+  if (c.ctx) return () => isReverb();
+  if (c.id === "p148") return () => state.p112 !== 1;        /* delay clock */
+  if (FX_OFF_MUTE.has(c.id)) return () => state.p112 === 0;  /* asleep while the FX is off */
+  return null;
+}
 const labelOf = c => (isReverb() && c.alt ? c.alt : c.l);
 
 /* ------------------------------------------------------------ interaction model
@@ -382,11 +395,6 @@ function dampingControl(c, x, y, w, h, small) {
     sel.value = comboValue(c.id);
   };
   sel.addEventListener("change", () => { comboSet(c.id, sel.value); showParam(c); });
-  const arrow = document.createElementNS(NS, "svg");
-  arrow.setAttribute("width", 8); arrow.setAttribute("height", 5);
-  Object.assign(arrow.style, { position: "absolute", left: w - 3 - 13 + "px", top: 13 + 9 + "px", pointerEvents: "none" });
-  svgEl("path", { d: "M0.5 0.5 L4 4 L7.5 0.5", stroke: T.arrow, "stroke-width": 1.4, fill: "none" }, arrow);
-  delayBody.appendChild(arrow);
 
   const ks = small ? M.smallKnob : M.knob;
   const kx = 4, ky = small ? 2 : 4;
@@ -438,6 +446,8 @@ function dampingControl(c, x, y, w, h, small) {
   on(c.id, redraw);
   on("p112", redraw);
   redraw();
+  const ctxOff = ctxOffFor(c);
+  if (ctxOff) ctxControls.push({ root, off: ctxOff });
   labels.push({ c, label, w });
   return root;
 }
@@ -458,10 +468,7 @@ function control(c, x, y, w, h, small) {
     const sel = box("combo wavecombo", 3, 13, w - 6, M.comboH, root, "button");
     const val = document.createElement("span");
     val.className = "wave-value";
-    const caret = document.createElement("span");
-    caret.className = "wave-caret";
-    caret.textContent = "⌄";
-    sel.append(val, caret);
+    sel.append(val);
     sel.title = "Open wave list";
     redraw = () => { val.textContent = waveLabel(state[c.id]); relabel(); };
     sel.addEventListener("click", () => openPicker(c, root));
@@ -472,12 +479,11 @@ function control(c, x, y, w, h, small) {
     }, { passive: false });
   } else if (NUMFIELDS[c.id]) {
     const def = NUMFIELDS[c.id];
-    const field = box("numfield", 3, 9, w - 6, 32, root);
+    /* same proportions as the dropdown strips beside it */
+    const field = box("numfield", 3, 13, w - 6, M.comboH, root);
     const val = document.createElement("span");
     val.className = "numfield-value";
-    const grip = document.createElement("span");
-    grip.className = "numfield-grip";
-    field.append(val, grip);
+    field.append(val);
     field.title = "Click to type; drag up/down to change; wheel steps";
     let editing = false;
     const edit = () => {
@@ -572,12 +578,7 @@ function control(c, x, y, w, h, small) {
     let readout = null;
     if (c.t === "knobv")
       readout = text("", 48, 16, w - 50, 16, { size: M.fValue, color: T.value }, root);
-    let pickHint = null;
-    if (PICKERS[c.id]) {
-      pickHint = text("▾", w - 18, 0, 18, 12, { size: 9, color: T.hint, align: "r" }, root);
-      pickHint.style.cursor = "pointer";
-      pickHint.title = "Click to choose";
-    }
+    let pickHint = null;   /* picker hint glyph removed; the knob itself opens the picker */
     redraw = () => {
       const r = knobRange(c.id), v = Math.max(r.min, Math.min(r.max, state[c.id]));
       const n = (v - r.min) / (r.max - r.min || 1);
@@ -640,11 +641,6 @@ function control(c, x, y, w, h, small) {
       relabel();
     };
     sel.addEventListener("change", () => { comboSet(c.id, sel.value); showParam(c); });
-    const arrow = document.createElementNS(NS, "svg");
-    arrow.setAttribute("width", 8); arrow.setAttribute("height", 5);
-    Object.assign(arrow.style, { position: "absolute", left: w - 3 - 13 + "px", top: 13 + 9 + "px", pointerEvents: "none" });
-    svgEl("path", { d: "M0.5 0.5 L4 4 L7.5 0.5", stroke: T.arrow, "stroke-width": 1.4, fill: "none" }, arrow);
-    root.appendChild(arrow);
     const ri = ROUTE_BYTES.indexOf(byteOf(c.id));
     if (ri >= 0) on("r" + ri, () => redraw());
   } else {
@@ -659,7 +655,8 @@ function control(c, x, y, w, h, small) {
   on(c.id, redraw);
   if (byteOf(c.id) === 117 || c.alt) on("p112", redraw);
   redraw();
-  if (c.ctx) ctxControls.push({ c, root });
+  const ctxOff = ctxOffFor(c);
+  if (ctxOff) ctxControls.push({ root, off: ctxOff });
   labels.push({ c, label, w });
   return root;
 }
@@ -773,8 +770,6 @@ function section(r) {
   const frame = box("sec", r.x, r.y, r.w, r.h);
   frame.style.overflow = "hidden";
   box("sechead", -1, -1, r.w, M.secHead, frame);
-  const mark = box("", 8, 5, 3, 11, frame);
-  Object.assign(mark.style, { background: T[s.color], borderRadius: "1px" });
   text(s.title, 17, 0, r.w - 25, M.secHead - 1, { size: M.fTitle, color: T.title, track: 0.08 }, frame);
   if (s.hint) text(s.hint, 0, 0, r.w - 9, M.secHead - 1, { size: M.fHint, weight: 500, color: T.hint, align: "r", track: 0.04 }, frame);
   const body = bodyOf(r);
@@ -929,7 +924,7 @@ function header() {
   Object.assign(bg.style, { background: T.header, borderBottom: `1px solid ${T.headerLine}` });
   const logo = text("", 14, 10, 160, 26, { size: M.fLogo, color: T.title, track: 0.03 });
   logo.innerHTML = `INFEKT<span style="position:static;color:${T.accent}">-FM1</span>`;
-  text("FM SYNTHESIZER", 15, 34, 160, 11, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
+  text("VA SYNTHESIZER", 15, 34, 160, 11, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
   text("VERSION 0.1.0", 15, 46, 160, 10,
        { size: 8, weight: 700, color: T.footerText, track: 0.08 });
 
@@ -959,7 +954,6 @@ function header() {
     const b = box("btn", x, 20, w, 26, canvas, "button");
     b.textContent = label;
     Object.assign(b.style, { fontSize: M.fButton + "px", letterSpacing: 0.04 * M.fButton + "px" });
-    if (label === "BROWSE") b.style.borderColor = T.accent;
     x += w + 5;
   }
   text("UI", 1004, 20, 24, 26, { size: M.fHint, color: T.hint, align: "r", track: 0.1 });
@@ -1031,8 +1025,10 @@ UI.pages.forEach((p, i) => {
   rects.forEach(section);
   pages[i].els = [...canvas.children].slice(before);
 });
-const refreshCtx = () => ctxControls.forEach(({ c, root }) =>
-  root.classList.toggle("off", c.ctx === "reverb" ? !isReverb() : isReverb()));
+const refreshCtx = () => {
+  ctxControls.forEach(({ root, off }) =>
+    root.classList.toggle("off", off ? off() : false));
+};
 globals.push(id => { if (id === "p112") refreshCtx(); refreshHeader(); });
 refreshCtx();
 refreshHeader();
