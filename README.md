@@ -18,7 +18,7 @@ More views, including the LFO / MATRIX, EFFECTS, ARP / SETTINGS and patch browse
 - **A full effects chain.** Input, distortion/boost, chorus, delay/reverb, shimmer, phaser, three-band EQ, dry/volume/pan.
 - **Patch fidelity.** The 256-byte patch plus the shimmer extension; embedded read-only factory banks A/B; `.syx` import, export and bank folders; exact round trips.
 - **Host integration.** VST3, CLAP and Standalone; MIDI notes, CC, pitch bend and aftertouch; host BPM tempo following; state save/load; 1–128 voices, with 1 as true mono. The arpeggiator has working HOLD and SWING.
-- **A five-page editor.** 1120x620 layout with adjustable UI zoom, built from one layout file shared with the HTML mockup, and two built-in colorways.
+- **A five-page editor.** 1120x620 layout with adjustable UI zoom, built from one layout file shared with the HTML mockup, with flat and tactile GUIs and two built-in colorways.
 
 ## Build
 

@@ -61,7 +61,7 @@ Appearance editorAppearance()
 {
     paths::ensureSettingsFile();
     const auto settings = paths::loadAppSettings();
-    return resolveAppearance(settings.chrome, settings.colorway);
+    return resolveAppearance(settings.gui, settings.chrome, settings.colorway);
 }
 
 /* Text runs drawn one after another (the logo, the status line). */
@@ -113,10 +113,24 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto b = getLocalBounds();
-        g.setColour(palette().lcd);
-        g.fillRect(b);
-        g.setColour(palette().lcdLine);
-        g.drawRect(b, 1);
+        if (isTactileSkin()) {
+            const auto r = b.toFloat().reduced(0.5f);
+            g.setColour(palette().lcd);
+            g.fillRoundedRectangle(r, 3.0f);
+            juce::ColourGradient shade(juce::Colours::black.withAlpha(0.55f), 0.0f, r.getY(),
+                                       juce::Colours::transparentBlack, 0.0f, r.getY() + 5.0f, false);
+            g.setGradientFill(shade);
+            g.fillRoundedRectangle(r, 3.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.04f));
+            g.fillRect(r.getX() + 1.0f, r.getBottom() - 1.0f, r.getWidth() - 2.0f, 1.0f);
+            g.setColour(palette().lcdLine);
+            g.drawRoundedRectangle(r, 3.0f, 1.0f);
+        } else {
+            g.setColour(palette().lcd);
+            g.fillRect(b);
+            g.setColour(palette().lcdLine);
+            g.drawRect(b, 1);
+        }
 
         g.setColour(palette().lcdSource);
         g.setFont(LF::font(m::fLcdSource, LF::bold));
@@ -280,12 +294,11 @@ public:
         if (auto* mode = processor_.parameters().getParameter("p112")) {
             modeAttachment_ = std::make_unique<juce::ParameterAttachment>(
                 *mode, [this](float v) {
-                    const bool reverb = isReverbMode(static_cast<int>(std::lround(v)));
-                    if (reverb != reverb_) {
-                        reverb_ = reverb;
-                        for (auto& s : sections_)
-                            s->refresh();
-                    }
+                    /* refresh on every mode change: OFF <-> delay keeps the
+                     * same reverb flag but changes the FX-off muting */
+                    reverb_ = isReverbMode(static_cast<int>(std::lround(v)));
+                    for (auto& s : sections_)
+                        s->refresh();
                 });
         }
 
@@ -293,7 +306,6 @@ public:
         setupButton(next_, ">", [this] { step(1); });
         addAndMakeVisible(lcd_);
         setupButton(browse_, "BROWSE", [this] { browser_.show(); });
-        browse_.getProperties().set("primary", true);
         setupButton(init_, "INIT", [this] { loadInit(); });
         setupButton(save_, "SAVE", [this] { save(); });
         setupButton(saveAs_, "SAVE AS", [this] { saveDialog(true); });
@@ -434,14 +446,41 @@ public:
         /* the header */
         g.setColour(palette().header);
         g.fillRect(0, 0, m::canvasW, m::headerH);
+        if (isTactileSkin()) {
+            g.setColour(juce::Colours::white.withAlpha(0.04f));
+            g.fillRect(0, 0, m::canvasW, 1);
+            g.setColour(juce::Colours::black.withAlpha(0.20f));
+            g.fillRect(0, m::headerH - 2, m::canvasW, 1);
+        }
         g.setColour(palette().headerLine);
         g.fillRect(0, m::headerH - 1, m::canvasW, 1);
+
+        if (isTactileSkin()) {
+            /* the whole tab bar is a recessed plate: the empty area to the
+             * right of the tabs must not read as bare chassis */
+            g.setColour(palette().panel);
+            g.fillRect(0, m::headerH, m::canvasW, m::navH);
+            g.setColour(juce::Colours::white.withAlpha(0.03f));
+            g.fillRect(0, m::headerH, m::canvasW, 1);
+            g.setColour(juce::Colours::black.withAlpha(0.22f));
+            g.fillRect(0, m::headerH + m::navH - 2, m::canvasW, 1);
+        }
+
         const auto logoFont = LF::font(m::fLogo, LF::bold, 0.03f);
+        if (isTactileSkin()) {
+            /* soft cobalt/red glow behind the wordmark, like the mockup's
+             * 0 0 14px text-shadow */
+            const auto glow = LF::colour(palette().accent).withAlpha(0.11f);
+            for (const auto offset : {juce::Point<int>(0, 1), juce::Point<int>(1, 0),
+                                      juce::Point<int>(-1, 0), juce::Point<int>(0, -1)})
+                drawRuns(g, {{"INFEKT-FM1", logoFont, glow}},
+                         {14 + offset.x, 10 + offset.y, 160, 26}, false);
+        }
         drawRuns(g, {{"INFEKT", logoFont, palette().title}, {"-FM1", logoFont, palette().accent}},
                  {14, 10, 160, 26}, false);
         g.setColour(palette().hint);
         g.setFont(LF::font(m::fLogoSub, LF::medium, 0.2f));
-        g.drawText("FM SYNTHESIZER", 15, 34, 160, 11, juce::Justification::centredLeft, false);
+        g.drawText("VA SYNTHESIZER", 15, 34, 160, 11, juce::Justification::centredLeft, false);
         g.setColour(palette().footerText);
         g.setFont(LF::font(8.0f, LF::bold, 0.08f));
         g.drawText("VERSION " + juce::String(kVersion), 15, 46, 160, 10,

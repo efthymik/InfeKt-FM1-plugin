@@ -49,6 +49,7 @@ void resetSettings()
 {
     infekt::gui::paths::writeSettings({
         {"uiScale", "auto"},
+        {"gui", "tactile"},
         {"chrome", "frameless-cards"},
         {"colorway", "cobalt"},
         {"showRawPatchBytes", false},
@@ -140,9 +141,9 @@ void testFirstEditorOpenCreatesSettings()
         check(file.existsAsFile(), "first editor open creates settings.json");
     }
     const auto defaults = infekt::gui::paths::loadAppSettings();
-    check(defaults.chrome == "frameless-cards" && defaults.colorway == "cobalt"
-              && defaults.uiScale == "auto" && defaults.resamplerDefault == 3
-              && !defaults.showRawPatchBytes,
+    check(defaults.gui == "tactile" && defaults.chrome == "frameless-cards"
+              && defaults.colorway == "cobalt" && defaults.uiScale == "auto"
+              && defaults.resamplerDefault == 3 && !defaults.showRawPatchBytes,
           "first editor open writes the defaults");
 }
 
@@ -153,6 +154,7 @@ void testSettingsAndAppearance()
 
     const auto missing = infekt::gui::paths::loadAppSettings();
     check(missing.uiScale == "auto", "missing settings use AUTO");
+    check(missing.gui == "tactile", "missing settings use tactile");
     check(missing.chrome == "frameless-cards", "missing settings use frameless-cards");
     check(missing.colorway == "cobalt", "missing settings use cobalt");
     check(!missing.showRawPatchBytes, "missing settings hide the raw page");
@@ -162,28 +164,34 @@ void testSettingsAndAppearance()
     check(file.existsAsFile(), "settings.json exists after the first open");
     check(file.loadFileAsString().contains("\n"), "settings.json is written formatted");
     const auto created = readJson(file);
+    check(jsonString(created, "gui") == "tactile", "created gui key");
     check(jsonString(created, "chrome") == "frameless-cards", "created chrome key");
     check(jsonString(created, "colorway") == "cobalt", "created colorway key");
     check(!jsonBool(created, "showRawPatchBytes", true), "created raw flag");
     check(jsonString(created, "uiScale") == "auto", "created ui key");
 
     file.replaceWithText(
-        "{\"uiScale\":\"125\",\"chrome\":\"hairlines\",\"colorway\":\"virus-red\","
-        "\"showRawPatchBytes\":true,\"resamplerDefault\":1,\"custom\":\"keep\"}");
+        "{\"uiScale\":\"125\",\"gui\":\"flat\",\"chrome\":\"hairlines\","
+        "\"colorway\":\"virus-red\",\"showRawPatchBytes\":true,"
+        "\"resamplerDefault\":1,\"custom\":\"keep\"}");
     check(infekt::gui::paths::writeSettings({{"resamplerDefault", 3}}),
           "settings read-modify-write");
     const auto updated = readJson(file);
     check(jsonString(updated, "custom") == "keep", "unknown settings keys preserved");
+    check(jsonString(updated, "gui") == "flat", "gui preserved");
     check(jsonString(updated, "chrome") == "hairlines", "other settings keys preserved");
     check(jsonString(updated, "uiScale") == "125", "uiScale preserved");
     const auto changed = infekt::gui::paths::loadAppSettings();
+    check(changed.gui == "flat", "flat gui loads");
     check(changed.resamplerDefault == 3, "changed resampler default");
 
     file.replaceWithText(
-        "{\"uiScale\":\"huge\",\"chrome\":\"bogus\",\"colorway\":\"nope\","
-        "\"showRawPatchBytes\":\"yes\",\"resamplerDefault\":9}");
+        "{\"uiScale\":\"huge\",\"gui\":\"bogus\",\"chrome\":\"bogus\","
+        "\"colorway\":\"nope\",\"showRawPatchBytes\":\"yes\","
+        "\"resamplerDefault\":9}");
     const auto invalid = infekt::gui::paths::loadAppSettings();
     check(invalid.uiScale == "auto", "invalid uiScale falls back");
+    check(invalid.gui == "tactile", "invalid gui falls back");
     check(invalid.chrome == "frameless-cards", "invalid chrome falls back");
     check(invalid.colorway == "cobalt", "invalid colorway falls back");
     check(!invalid.showRawPatchBytes, "invalid raw flag falls back");
@@ -192,6 +200,7 @@ void testSettingsAndAppearance()
 
     using namespace infekt::gui;
     const auto quiet = resolveAppearance("quiet-frames", "cobalt");
+    check(quiet.skin == Skin::flat, "two-argument appearance is flat");
     check(quiet.chrome.fill && quiet.chrome.border && quiet.chrome.headerFill
               && quiet.chrome.headerRule && quiet.chrome.rowSeparators,
           "quiet-frames chrome flags");
@@ -211,6 +220,34 @@ void testSettingsAndAppearance()
           "unknown chrome falls back to cards");
     check(fallback.palette.accent == cobaltPalette().accent,
           "unknown colorway falls back to cobalt");
+
+    const auto tactileCobalt = resolveAppearance("tactile", "quiet-frames", "cobalt");
+    check(tactileCobalt.skin == Skin::tactile, "tactile skin selected");
+    check(tactileCobalt.palette.accent == cobaltPalette().accent,
+          "tactile cobalt accent");
+    check(tactileCobalt.palette.panel == juce::Colour(0xff212429u),
+          "tactile neutral panel");
+    check(tactileCobalt.palette.buttonLine == juce::Colour(0xff0b0d10u),
+          "tactile button outline");
+
+    const auto tactileRed = resolveAppearance("tactile", "frameless-cards", "virus-red");
+    check(tactileRed.skin == Skin::tactile, "tactile red skin selected");
+    check(tactileRed.palette.accent == juce::Colour(0xffff3b30u),
+          "tactile red accent");
+    check(tactileRed.palette.ledOn == tactileRed.palette.accent,
+          "tactile red LED uses the accent");
+    check(tactileRed.palette.panel == tactileCobalt.palette.panel,
+          "tactile colorway leaves the panel neutral");
+    check(tactileRed.palette.button == tactileCobalt.palette.button,
+          "tactile colorway leaves button faces neutral");
+    check(tactileRed.palette.wellText == juce::Colour(0xffeef2f7u),
+          "tactile red control text is white");
+    check(tactileRed.palette.value == juce::Colour(0xffeef2f7u),
+          "tactile red knob values are white");
+    check(tactileRed.palette.lcdSource == juce::Colour(0xffeef2f7u),
+          "tactile red LCD source is white");
+    check(tactileRed.palette.edited == juce::Colour(0xffffb454u),
+          "tactile red edited indicator");
 
     resetSettings();
 }
@@ -885,6 +922,8 @@ int main()
         if (auto* p118 = processor.parameters().getParameter("p118"))
             p118->setValueNotifyingHost(0.0f);
         infektEditor->showPage(2);
+        check(snapshot("infekt_page_fx_off.png", 1120, 620),
+              "FX-off muting snapshot");
 
         infektEditor->requestShowRawBytes();
         infektEditor->confirmShowRawBytes();
@@ -903,6 +942,43 @@ int main()
         }
         infektEditor->hidePatchBrowser();
     }
+    editor.reset();
+
+    /* the appearance matrix: the flat skin must keep the shared corrections,
+     * and tactile Virus Red must keep the neutral tactile chassis */
+    auto saveAppearance = [&snapshotDir](const juce::String& gui,
+                                         const juce::String& colorway,
+                                         const juce::String& prefix) {
+        infekt::gui::paths::writeSettings({
+            {"gui", gui},
+            {"chrome", "frameless-cards"},
+            {"colorway", colorway},
+        });
+        infekt::InfektJuceProcessor processor;
+        processor.prepareToPlay(44100.0, 128);
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        auto* infektEditor = dynamic_cast<infekt::gui::InfektEditor*>(editor.get());
+        if (!infektEditor) {
+            check(false, "appearance editor created");
+            return;
+        }
+        static const char* const kPageNames[] = {"osc", "lfo", "fx", "arp"};
+        for (int page = 0; page < 4; ++page) {
+            infektEditor->showPage(page);
+            editor->setSize(1120, 620);
+            const auto image = editor->createComponentSnapshot(editor->getLocalBounds());
+            const auto png = snapshotDir.getChildFile(prefix + "_page_"
+                                                      + kPageNames[page] + ".png");
+            png.deleteFile();
+            auto stream = png.createOutputStream();
+            const bool saved = stream
+                && juce::PNGImageFormat().writeImageToStream(image, *stream);
+            check(saved, "appearance page snapshot");
+        }
+    };
+    saveAppearance("flat", "cobalt", "infekt_flat");
+    saveAppearance("tactile", "virus-red", "infekt_tactile_red");
+
     std::printf("snapshots in %s\n", snapshotDir.getFullPathName().toRawUTF8());
 
     root.deleteRecursively();

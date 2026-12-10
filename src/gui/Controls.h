@@ -85,6 +85,7 @@ private:
 class NumericFieldControl final : public ParamControl {
 public:
     NumericFieldControl(ControlContext& context, const ui::Control& spec, bool small);
+    ~NumericFieldControl() override;
 
     void refresh() override;
     void resized() override;
@@ -109,6 +110,7 @@ private:
     void finishEdit(bool commit);
 
     juce::TextEditor editor_;
+    juce::Component* editMouseTarget_ = nullptr;   /* top level while typing */
     int dragStartY_ = 0;
     int dragStartValue_ = 0;
     bool gesture_ = false;

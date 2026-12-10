@@ -31,6 +31,14 @@ bool isSegmentedId(const juce::String& id)
         || id == "p153";
 }
 
+/* The shared layout only flags the reverb context. These are the delay/reverb
+ * controls that sleep while the FX mode selector is OFF. */
+bool isFxOffMuted(const juce::String& id)
+{
+    return id == "p113" || id == "p114" || id == "p115" || id == "p116"
+        || id == "p117" || id == "p118" || id == "p119" || id == "reverbFull";
+}
+
 juce::String patternLabel(int v)
 {
     return v == 0 || v > 61 ? juce::String("STR") : "PAT " + juce::String(v);
@@ -134,13 +142,34 @@ juce::Rectangle<int> ParamControl::labelArea() const
 
 void ParamControl::refresh()
 {
-    /* a control that belongs to one mode is dimmed in the other */
-    float alpha = 1.0f;
-    if (spec_.ctx == ui::Ctx::reverb && !reverb())
-        alpha = 0.35f;
-    else if (spec_.ctx == ui::Ctx::delay && reverb())
-        alpha = 0.35f;
-    setAlpha(alpha);
+    /* a control that belongs to one mode is dimmed in the other; with the FX
+     * mode OFF everything in DELAY / REVERB and SHIMMER sleeps, including the
+     * MODE selector (which stays clickable at the reduced opacity). */
+    bool muted = false;
+    const juce::String id(spec_.id);
+    int fx = -1;
+    if (auto* raw = context_.state.getRawParameterValue("p112"))
+        fx = static_cast<int>(std::lround(raw->load()));
+
+    if (fx >= 0) {
+        const bool rev = fx >= 2 && fx <= 4;
+        if (id == "p112")
+            muted = fx == 0;
+        else if (id == "p148")
+            muted = fx != 1;
+        else if (fx == 0 && isFxOffMuted(id))
+            muted = true;
+        else if (spec_.ctx == ui::Ctx::reverb && !rev)
+            muted = true;
+        else if (spec_.ctx == ui::Ctx::delay && rev)
+            muted = true;
+    } else {
+        if (spec_.ctx == ui::Ctx::reverb && !reverb())
+            muted = true;
+        else if (spec_.ctx == ui::Ctx::delay && reverb())
+            muted = true;
+    }
+    setAlpha(muted ? 0.35f : 1.0f);
     repaint();
 }
 
@@ -292,6 +321,8 @@ NumericFieldControl::NumericFieldControl(ControlContext& context, const ui::Cont
     editor_.setVisible(false);
     editor_.setJustification(juce::Justification::centred);
     editor_.setFont(LF::font(13.0f, LF::bold));
+    editor_.setColour(juce::TextEditor::textColourId, LF::colour(palette().wellText));
+    editor_.setColour(juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
     editor_.setIndents(2, 0);
     editor_.setBorder(juce::BorderSize<int>(1, 1, 1, 1));
     editor_.setInputRestrictions(4, "0123456789+-");
@@ -300,6 +331,12 @@ NumericFieldControl::NumericFieldControl(ControlContext& context, const ui::Cont
     editor_.onFocusLost = [this] { finishEdit(true); };
     addChildComponent(editor_);
     start();
+}
+
+NumericFieldControl::~NumericFieldControl()
+{
+    if (editMouseTarget_ != nullptr)
+        editMouseTarget_->removeMouseListener(this);
 }
 
 NumericFieldControl::Config NumericFieldControl::config() const
@@ -315,7 +352,8 @@ NumericFieldControl::Config NumericFieldControl::config() const
 
 juce::Rectangle<int> NumericFieldControl::fieldArea() const
 {
-    return {3, 9, juce::jmax(0, getWidth() - 6), 32};
+    /* the same strip geometry as the dropdowns beside it */
+    return {3, 13, juce::jmax(0, getWidth() - 6), m::comboH};
 }
 
 juce::String NumericFieldControl::displayValue() const
@@ -358,19 +396,20 @@ void NumericFieldControl::paint(juce::Graphics& g)
     const auto f = fieldArea().toFloat();
     g.setColour(LF::colour(palette().well));
     g.fillRoundedRectangle(f, 2.0f);
-    g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
+    if (isTactileSkin()) {
+        juce::ColourGradient shade(juce::Colours::black.withAlpha(0.45f), 0.0f, f.getY(),
+                                   juce::Colours::transparentBlack, 0.0f, f.getY() + 4.0f, false);
+        g.setGradientFill(shade);
+        g.fillRoundedRectangle(f, 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.03f));
+        g.fillRect(f.getX() + 1.0f, f.getBottom() - 1.0f, f.getWidth() - 2.0f, 1.0f);
+    }
+    g.setColour(LF::colour(hot_ ? palette().accent : palette().wellLine));
     g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
 
-    g.setColour(LF::colour(palette().title));
+    g.setColour(LF::colour(palette().wellText));
     g.setFont(LF::font(13.0f, LF::bold));
     g.drawText(displayValue(), fieldArea(), juce::Justification::centred, false);
-
-    /* the dashed drag grip */
-    const auto r = fieldArea();
-    const int y = r.getBottom() - 6;
-    g.setColour(LF::colour(palette().hint).withAlpha(0.45f));
-    for (int x = r.getX() + 10; x < r.getRight() - 10; x += 4)
-        g.fillRect(x, y, 2, 1);
 
     ParamControl::paint(g);
 }
@@ -385,12 +424,24 @@ void NumericFieldControl::beginEdit()
     editor_.toFront(false);
     editor_.grabKeyboardFocus();
     editor_.selectAll();
+
+    /* clicking a plain panel does not move focus, so listen to the whole
+     * editor while the field is open and commit the edit on any outside click */
+    if (auto* top = getTopLevelComponent(); top != nullptr && top != this) {
+        editMouseTarget_ = top;
+        top->addMouseListener(this, true);
+    }
 }
 
 void NumericFieldControl::finishEdit(bool commit)
 {
     if (!editor_.isVisible())
         return;
+
+    if (editMouseTarget_ != nullptr) {
+        editMouseTarget_->removeMouseListener(this);
+        editMouseTarget_ = nullptr;
+    }
 
     const auto text = editor_.getText().trim();
     editor_.setVisible(false);
@@ -419,7 +470,12 @@ void NumericFieldControl::finishEdit(bool commit)
 
 void NumericFieldControl::mouseDown(const juce::MouseEvent& e)
 {
-    if (editor_.isVisible() || e.eventComponent != this || !e.mods.isLeftButtonDown())
+    if (editor_.isVisible()) {
+        if (!editor_.getScreenBounds().contains(e.getScreenPosition()))
+            finishEdit(true);
+        return;
+    }
+    if (e.eventComponent != this || !e.mods.isLeftButtonDown())
         return;
     gesture_ = true;
     moved_ = false;
@@ -529,12 +585,25 @@ void SegmentedControl::paint(juce::Graphics& g)
             area.getHeight() / rows).reduced(1);
 
         const bool on = i == selected;
-        g.setColour(LF::colour(on ? palette().accent : palette().well));
-        g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-        g.setColour(LF::colour(on ? palette().accent
-                                  : hot_ ? palette().knobRimHot : palette().wellLine));
-        g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-        g.setColour(LF::colour(on ? palette().lcd : palette().label));
+        if (isTactileSkin()) {
+            if (on) {
+                g.setColour(LF::colour(palette().accent).withAlpha(0.35f));
+                g.drawRoundedRectangle(cell.toFloat().expanded(1.0f), 3.0f, 3.0f);
+            }
+            g.setColour(LF::colour(on ? palette().accent : palette().button));
+            g.fillRoundedRectangle(cell.toFloat(), 2.0f);
+            g.setColour(LF::colour(on ? palette().buttonLine
+                                      : hot_ ? palette().accent : palette().buttonLine));
+            g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
+            g.setColour(LF::colour(on ? palette().lcd : hot_ ? palette().title : palette().label));
+        } else {
+            g.setColour(LF::colour(on ? palette().accent : palette().well));
+            g.fillRoundedRectangle(cell.toFloat(), 2.0f);
+            g.setColour(LF::colour(on ? palette().accent
+                                      : hot_ ? palette().knobRimHot : palette().wellLine));
+            g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
+            g.setColour(LF::colour(on ? palette().lcd : palette().label));
+        }
         g.setFont(LF::font(fontHeight, LF::bold, 0.01f));
         g.drawText(set.options[i].text, cell, juce::Justification::centred, false);
     }

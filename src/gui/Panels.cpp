@@ -91,6 +91,60 @@ void SectionPanel::resized()
 void SectionPanel::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
+    const auto b = body();
+
+    if (isTactileSkin()) {
+        /* the frozen tactile section: flat charcoal face with bevel edges,
+         * header plate, row rules and a small drop shadow. The chrome setting
+         * is deliberately not consulted here. */
+        g.setColour(juce::Colours::black.withAlpha(0.30f));
+        g.fillRoundedRectangle(bounds.translated(0.0f, 2.0f).reduced(0.5f), 3.0f);
+        g.setColour(palette().panel);
+        g.fillRoundedRectangle(bounds.reduced(0.5f), 3.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.05f));
+        g.fillRect(bounds.getX() + 1.5f, bounds.getY() + 1.0f, bounds.getWidth() - 3.0f, 1.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.fillRect(bounds.getX() + 1.5f, bounds.getBottom() - 2.0f, bounds.getWidth() - 3.0f, 1.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.02f));
+        g.fillRect(bounds.getX() + 1.0f, bounds.getY() + 2.0f, 1.0f, bounds.getHeight() - 4.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.15f));
+        g.fillRect(bounds.getRight() - 2.0f, bounds.getY() + 2.0f, 1.0f, bounds.getHeight() - 4.0f);
+
+        {
+            juce::Graphics::ScopedSaveState saved(g);
+            juce::Path clip;
+            clip.addRoundedRectangle(bounds.reduced(0.5f), 3.0f);
+            g.reduceClipRegion(clip);
+            g.setColour(palette().panelHead);
+            g.fillRect(0, 0, getWidth(), m::secHead);
+            g.setColour(palette().panelLine);
+            g.fillRect(0, m::secHead - 1, getWidth(), 1);
+            g.setColour(juce::Colours::white.withAlpha(0.04f));
+            g.fillRect(1, 0, getWidth() - 2, 1);
+        }
+
+        g.setColour(palette().title);
+        g.setFont(LF::font(m::fTitle, LF::bold, 0.08f));
+        g.drawText(section_.title, juce::Rectangle<int>(17, 0, getWidth() - 25, m::secHead - 1),
+                   juce::Justification::centredLeft, false);
+        if (section_.hint[0] != '\0') {
+            g.setColour(palette().hint);
+            g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
+            g.drawText(section_.hint, juce::Rectangle<int>(0, 0, getWidth() - 9, m::secHead - 1),
+                       juce::Justification::centredRight, false);
+        }
+
+        g.setColour(palette().sep);
+        for (const int y : separators_)
+            g.fillRect(b.getX(), y, b.getWidth(), 1);
+
+        paintBody(g);
+
+        g.setColour(palette().panelLine);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+        return;
+    }
+
     const auto& skin = chrome();
     if (skin.fill) {
         g.setColour(palette().panel);
@@ -112,8 +166,6 @@ void SectionPanel::paint(juce::Graphics& g)
         g.fillRect(0, m::secHead - 1, getWidth(), 1);
     }
 
-    g.setColour(juce::Colour(section_.argb));
-    g.fillRoundedRectangle(8.0f, 5.0f, 3.0f, 11.0f, 1.0f);
     g.setColour(palette().title);
     g.setFont(LF::font(m::fTitle, LF::bold, 0.08f));
     g.drawText(section_.title, juce::Rectangle<int>(17, 0, getWidth() - 25, m::secHead - 1),
@@ -125,7 +177,6 @@ void SectionPanel::paint(juce::Graphics& g)
                    juce::Justification::centredRight, false);
     }
 
-    const auto b = body();
     if (skin.rowSeparators) {
         g.setColour(palette().sep);
         for (const int y : separators_)
@@ -212,7 +263,7 @@ void MatrixSection::paintBody(juce::Graphics& g)
 
     for (int i = 0; i < 9; ++i) {
         const auto row = layout::matrixRow(b, i);
-        if (i < 8 && chrome().rowSeparators) {
+        if (i < 8 && (isTactileSkin() || chrome().rowSeparators)) {
             g.setColour(palette().sep);
             g.fillRect(b.getX(), row.getBottom() - 1, b.getWidth(), 1);
         }
@@ -276,10 +327,11 @@ void ChainSection::paintBody(juce::Graphics& g)
             drawArrow(g, static_cast<float>(r.getX() - layout::kChainArrowW + 4),
                       static_cast<float>(r.getY()) + layout::kChainNodeH * 0.5f, 10.0f);
         const bool live = active(node.activity);
+        const float corner = isTactileSkin() ? 2.0f : 3.0f;
         g.setColour(LF::colour(palette().well));
-        g.fillRoundedRectangle(r.toFloat(), 3.0f);
+        g.fillRoundedRectangle(r.toFloat(), corner);
         g.setColour(LF::colour(live ? palette().accent : palette().wellLine));
-        g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 3.0f, 1.0f);
+        g.drawRoundedRectangle(r.toFloat().reduced(0.5f), corner, 1.0f);
         g.setColour(live ? juce::Colours::white : LF::colour(palette().hint));
         g.setFont(LF::font(m::fChain, LF::bold, 0.04f));
         g.drawText(node.label, r, juce::Justification::centred, false);

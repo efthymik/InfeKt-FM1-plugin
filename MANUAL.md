@@ -922,31 +922,40 @@ The plugin's saved state is the whole patch, the shimmer extension, six engine g
 
 Appearance is built in and settings-only: this version has no in-plugin theme
 picker, no theme JSON files, no `appearance.json` and no `Themes/` directory.
-The two settings keys are:
+The three settings keys are:
 
 ```json
 {
+  "gui": "tactile",
   "chrome": "frameless-cards",
   "colorway": "cobalt"
 }
 ```
 
-- `chrome`: `quiet-frames`, `frameless-cards` or `hairlines`
+- `gui`: `tactile` or `flat`
+- `chrome`: `quiet-frames`, `frameless-cards` or `hairlines` (flat GUI only)
 - `colorway`: `cobalt` or `virus-red`
 
-The defaults are `frameless-cards` and `cobalt`; mixing the two variables gives
-the six curated combinations. If an older `settings.json` does not have these
-keys yet, add them to the existing object without removing the others. For
-example, the Virus Red colourway with quiet frames is:
+The defaults are `tactile`, `frameless-cards` and `cobalt`. The tactile GUI has
+its own fixed section frames, so `chrome` is ignored while `gui` is `tactile`
+and is kept for switching back to the flat GUI. In the tactile GUI the colorway
+changes only the accent family — knob arcs and their glow, selected buttons,
+active borders, LEDs and slider fills — while the charcoal panels, caps, tabs,
+wells and labels stay neutral. Control values and the LCD source/name are white
+in both GUIs; the LCD hint is neutral grey. The flat GUI keeps the full palette
+swap with white value text. If an older `settings.json` does not have these keys yet, add them to the
+existing object without removing the others. For example, the tactile Virus Red
+GUI is:
 
 ```json
-"chrome": "quiet-frames",
+"gui": "tactile",
+"chrome": "frameless-cards",
 "colorway": "virus-red"
 ```
 
 Save the file, then **fully close and reopen the plugin editor** (or restart the
 host). The appearance is read when the editor is constructed, so it does not
-reload live. The palette and chrome tables are in `src/gui/Theme.cpp`.
+reload live. The palette, chrome and tactile tables are in `src/gui/Theme.cpp`.
 
 ### 11.5 Settings and zoom
 
@@ -962,6 +971,7 @@ editor open:
 ```json
 {
   "uiScale": "auto",
+  "gui": "tactile",
   "chrome": "frameless-cards",
   "colorway": "cobalt",
   "showRawPatchBytes": false,
@@ -971,8 +981,8 @@ editor open:
 
 `uiScale` is `"auto"` or a percent; `resamplerDefault` is 0..3 (Off..High).
 Missing or invalid values fall back to those defaults, unknown keys are
-preserved, and writes are atomic. The `chrome` and `colorway` keys are described
-in 11.4.
+preserved, and writes are atomic. The `gui`, `chrome` and `colorway` keys are
+described in 11.4.
 
 The header status line shows the version and `ENGINE / HOST / LATENCY /
 VOICES` above the patch buttons; the engine credit is on the logo tooltip.
