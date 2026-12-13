@@ -138,6 +138,26 @@ tactile appearances, the raw warning and the patch browser to
 `mockup/index.html`, `mockup/index-alt-cobalt.html` or
 `mockup/index-alt-red.html` in a browser.
 
+There is also a tiny host that instantiates the processor and opens the editor
+without a DAW or an audio device:
+
+```sh
+./build/infekt-tinyhost_artefacts/Release/infekt-tinyhost --show
+```
+
+It can render a page to a PNG headlessly as well (`--page` is 0–4, `--scale`
+is the UI zoom, `--raw` exposes the hidden RAW BYTES page, and `--browser`
+opens the patch browser):
+
+```sh
+./build/infekt-tinyhost_artefacts/Release/infekt-tinyhost --out /tmp/ui.png \
+  --scale 1.35 --gui flat --colorway cobalt --page 0
+```
+
+The `screenshots/` set is 150% renders of the tactile Cobalt skin and the flat
+Cobalt and Virus Red skins, made with `--scale 1.5` (`--browser` for the
+patch-browser shot).
+
 ## 6. Validate the VST3 builds
 
 ```sh

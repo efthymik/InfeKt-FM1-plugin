@@ -4,9 +4,11 @@ A VST3/CLAP instrument built on the **InfeKt-FM1** synthesizer engine, with a cu
 
 One instance is one complete, independent synth part: two oscillators plus sub, noise and ring, a third oscillator, dual filters, three LFOs, a nine-slot modulation matrix, an arpeggiator and a full effects chain including shimmer. There is no multitimbrality and no sharing between instances.
 
-<img src="screenshots/01-osc-filter-cobalt.png" alt="InfeKt-FM1 editor in the Cobalt colorway" width="100%">
+<img src="screenshots/00-osc-filter-tactile-cobalt.png" alt="InfeKt-FM1 editor in the tactile Cobalt skin" width="100%">
 
-<img src="screenshots/06-osc-filter-virus-red.png" alt="InfeKt-FM1 editor in the Virus Red colorway" width="100%">
+<img src="screenshots/01-osc-filter-cobalt.png" alt="InfeKt-FM1 editor in the flat Cobalt colorway" width="100%">
+
+<img src="screenshots/06-osc-filter-virus-red.png" alt="InfeKt-FM1 editor in the flat Virus Red colorway" width="100%">
 
 More views, including the LFO / MATRIX, EFFECTS, ARP / SETTINGS and patch browser pages, are in [`screenshots/`](screenshots/).
 

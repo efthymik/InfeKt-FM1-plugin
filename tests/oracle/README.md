@@ -50,7 +50,7 @@ Results and per-case hashes are written to `build/oracle/results/`
 
 ## Corpus
 
-`make_corpus.cpp` generates 343 scenarios:
+`make_corpus.cpp` generates the corpus:
 
 - INIT;
 - all 256 factory A/B patches, with their shimmer extension;
@@ -62,10 +62,3 @@ Results and per-case hashes are written to `build/oracle/results/`
 Each scenario is a text file; `engine_cli.c` documents the commands.  Patch
 files are 256 raw bytes.  Shimmer and its twelve routes are part of the
 scenario, as they are in the plugin state.
-
-## Phase gate
-
-`build/oracle/baseline_plugin_hashes.tsv` records the plugin render hashes at
-the pre-port baseline (`f59b2f0`).  After a scaffolding phase that must not
-change DSP behaviour, render the same corpus and compare the `plugin_sha256`
-column; every hash must be unchanged.

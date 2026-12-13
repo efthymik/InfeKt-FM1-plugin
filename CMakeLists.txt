@@ -712,6 +712,37 @@ if(INFEKT_JUCE)
         juce::juce_gui_basics
     )
 
+    juce_add_console_app(infekt-tinyhost
+        PRODUCT_NAME "infekt-tinyhost"
+    )
+    target_sources(infekt-tinyhost PRIVATE
+        tools/tinyhost.cpp
+    )
+    target_include_directories(infekt-tinyhost PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/host
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/juce
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${INFEKT_ENGINE_DIR}
+    )
+    target_compile_definitions(infekt-tinyhost PRIVATE
+        HYB_RV_BITS=32
+        SY_MAX_VOICES=128
+        SY_DELAY_FRAMES=32768
+        SY_UNI_CAP
+        INFEKT_FACTORY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/factory"
+    )
+    target_link_libraries(infekt-tinyhost PRIVATE
+        infekt-fm1-juce
+        infekt_engine
+        infekt_patch
+        infektFonts
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+    )
+
     infekt_static_runtime(infekt-fm1-juce_VST3)
     infekt_static_runtime(infekt-fm1-juce_CLAP)
     infekt_static_runtime(infekt-fm1-juce_Standalone)

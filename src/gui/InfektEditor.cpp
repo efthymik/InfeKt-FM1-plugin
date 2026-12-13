@@ -166,7 +166,7 @@ class TooltipArea final : public juce::Component,
 public:
     TooltipArea()
     {
-        setTooltip("ENGINE BY J0KERPACK");
+        setTooltip(juce::String("ENGINE BY J0KERPACK - VERSION ") + kVersion);
         setInterceptsMouseClicks(true, false);
     }
 };
@@ -443,26 +443,13 @@ public:
     {
         g.fillAll(palette().bg);
 
-        /* the header */
+        /* the header and the tab strip are one plate */
         g.setColour(palette().header);
-        g.fillRect(0, 0, m::canvasW, m::headerH);
+        g.fillRect(0, 0, m::canvasW, m::headerH + m::navH);
         if (isTactileSkin()) {
             g.setColour(juce::Colours::white.withAlpha(0.04f));
             g.fillRect(0, 0, m::canvasW, 1);
             g.setColour(juce::Colours::black.withAlpha(0.20f));
-            g.fillRect(0, m::headerH - 2, m::canvasW, 1);
-        }
-        g.setColour(palette().headerLine);
-        g.fillRect(0, m::headerH - 1, m::canvasW, 1);
-
-        if (isTactileSkin()) {
-            /* the whole tab bar is a recessed plate: the empty area to the
-             * right of the tabs must not read as bare chassis */
-            g.setColour(palette().panel);
-            g.fillRect(0, m::headerH, m::canvasW, m::navH);
-            g.setColour(juce::Colours::white.withAlpha(0.03f));
-            g.fillRect(0, m::headerH, m::canvasW, 1);
-            g.setColour(juce::Colours::black.withAlpha(0.22f));
             g.fillRect(0, m::headerH + m::navH - 2, m::canvasW, 1);
         }
 
@@ -480,30 +467,31 @@ public:
                  {14, 10, 160, 26}, false);
         g.setColour(palette().hint);
         g.setFont(LF::font(m::fLogoSub, LF::medium, 0.2f));
-        g.drawText("VA SYNTHESIZER", 15, 34, 160, 11, juce::Justification::centredLeft, false);
-        g.setColour(palette().footerText);
-        g.setFont(LF::font(8.0f, LF::bold, 0.08f));
-        g.drawText("VERSION " + juce::String(kVersion), 15, 46, 160, 10,
-                   juce::Justification::centredLeft, false);
+        g.drawText("VA SYNTHESIZER", 15, 36, 160, 11, juce::Justification::centredLeft, false);
         g.setColour(palette().hint);
         g.setFont(LF::font(m::fHint, LF::bold, 0.1f));
-        g.drawText("UI", 1004, 20, 24, 26, juce::Justification::centredRight, false);
+        g.drawText("UI", 1004, 16, 24, 26, juce::Justification::centredRight, false);
 
-        /* the status line above the buttons */
-        const auto plain = LF::font(9.0f, LF::medium, 0.04f);
-        const auto strong = LF::font(9.5f, LF::bold, 0.04f);
+        /* the status line lives in the free end of the tab strip; the raw
+         * tab takes the fifth slot, so the line compacts when it is shown */
+        const bool compact = rawVisible_;
+        const auto plain = LF::font(compact ? 7.5f : 9.0f, LF::medium, compact ? 0.02f : 0.04f);
+        const auto strong = LF::font(compact ? 8.0f : 9.5f, LF::bold, compact ? 0.02f : 0.04f);
+        const auto sep = juce::String(compact ? " / " : "  /  ");
         const auto rate = [](double hz) { return juce::String(hz / 1000.0, 1) + " kHz"; };
+        const int statusX = compact ? m::padX + 5 * (m::tabW + m::tabGap) + 8
+                                    : m::padX + 4 * (m::tabW + m::tabGap) + 10;
         drawRuns(g, {{"ENGINE ", plain, palette().footerText},
                      {rate(status_.engine), strong, palette().footerValue},
-                     {"  /  HOST ", plain, palette().footerText},
+                     {sep + "HOST ", plain, palette().footerText},
                      {rate(status_.host), strong, palette().footerValue},
-                     {"  /  LATENCY ", plain, palette().footerText},
+                     {sep + "LATENCY ", plain, palette().footerText},
                      {juce::String(status_.latency), strong, palette().footerValue},
-                     {"  /  VOICES ", plain, palette().footerText},
+                     {sep + "VOICES ", plain, palette().footerText},
                      {juce::String(status_.voices), strong, palette().footerValue}},
-                 {584, 3, 524, 12}, false);
+                 {statusX, m::headerH + 11, m::canvasW - m::padX - statusX, 12}, true);
 
-        /* the page tabs' strip */
+        /* one rule under the whole chrome */
         g.setColour(palette().headerLine);
         g.fillRect(0, m::headerH + m::navH - 1, m::canvasW, 1);
     }
@@ -517,15 +505,15 @@ public:
         const std::array<std::pair<juce::TextButton*, int>, 6> buttons = {{
             {&browse_, 72}, {&init_, 50}, {&save_, 54}, {&saveAs_, 72}, {&import_, 66}, {&export_, 66}}};
         for (const auto& [button, width] : buttons) {
-            button->setBounds(x, 20, width, 26);
+            button->setBounds(x, 16, width, 26);
             x += width + 5;
         }
-        scale_.setBounds(1032, 20, 76, 26);
+        scale_.setBounds(1032, 16, 76, 26);
         logoHit_.setBounds(14, 10, 160, 26);
 
         for (int i = 0; i < ui::kPageCount; ++i)
-            tabs_[static_cast<std::size_t>(i)].setBounds(12 + i * (m::tabW + m::tabGap), m::headerH + 4,
-                                                         m::tabW, m::navH - 4);
+            tabs_[static_cast<std::size_t>(i)].setBounds(m::padX + i * (m::tabW + m::tabGap),
+                                                         m::headerH + 4, m::tabW - 8, m::navH - 9);
         for (auto& page : pages_)
             page->setBounds(getLocalBounds());
         browser_.setBounds(getLocalBounds());
@@ -552,6 +540,7 @@ private:
     void refreshRawTab()
     {
         tabs_[4].setVisible(rawVisible_);
+        repaint(698, m::headerH + 11, m::canvasW - m::padX - 698, 12);
     }
 
     int resamplerIndex() const
@@ -756,7 +745,7 @@ private:
             s.voices = static_cast<int>(std::lround(v->load()));
         if (s != status_) {
             status_ = s;
-            repaint(584, 3, 524, 12);
+            repaint(698, m::headerH + 11, m::canvasW - m::padX - 698, 12);
         }
     }
 

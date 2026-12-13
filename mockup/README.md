@@ -23,8 +23,8 @@ All five pages are present: `OSC / FILTER`, `LFO / MATRIX`, `EFFECTS`,
 
 ## Entry points
 
-- `index.html` — the original flat theme (`app.js` + `style.css`).
-- `index-alt-cobalt.html` — the tactile hardware skin in Cobalt (`app-alt.js` +
+- `index.html` — flat theme (`app.js` + `style.css`).
+- `index-alt-cobalt.html` — tactile hardware skin in Cobalt (`app-alt.js` +
   `style-alt.css`): flat charcoal panels with bevel edges, flat caps with a
   knurled skirt and glowing cobalt value arcs, glass LCD, charcoal chrome.
 - `index-alt-red.html` — the same tactile hardware skin in Virus Red
@@ -39,25 +39,25 @@ overrides the shared theme at runtime.
 ## Behaviour shared by all mockups
 
 - The logo subtitle reads `VA SYNTHESIZER`.
-- No colored mark in the section headers, no dropdown arrows (wave combos,
-  selects, same-slot combos, picker hints), no grip dots in the numeric
-  fields.
+- Section headers, dropdowns and numeric fields use plain typography and flat
+  geometry, with no extra glyphs or grip dots.
 - Numeric fields are rendered as strips with the same geometry as the
   dropdowns (`w-6 x comboH`), centred white value, drag/type/wheel unchanged.
 - Control values and LCD source/name are white in every colorway; the accent
-  stays on knob arcs, selected segments, active borders, LEDs and fills.
-- BROWSE is neutral at rest and only reacts on hover/press.
-- The tab bar is a zero-gap continuous strip; the tactile strip sits on a
-  recessed `#212429` plate with 1px top highlight and bottom shadow.
-- **FX context muting** (mockup-local, `ctxOffFor()` + `FX_OFF_MUTE` in
-  `app.js`/`app-alt.js`/`app-alt-red.js`): the shared layout only flags
-  `FULL`, `LAYERS` and `TAIL` as `ctx: "reverb"`. On top of that, when the FX
-  mode (`p112`) is
-  `OFF` every control in `DELAY / REVERB` and `SHIMMER` mutes — including the
-  MODE selector, which stays clickable at reduced opacity — and `CLOCK`
-  (`p148`) is only live in the delay mode. Muted controls are grayed out
+  is confined to knob arcs, selected segments, active borders, LEDs and fills.
+- BROWSE uses neutral button styling at rest and reacts on hover/press.
+- The header and tab strip are one continuous plate. Tabs are borderless
+  labels; hover and the selected tab draw an inset rounded fill (selected =
+  `tabOn` + white text). The first pill starts on the same x as the panel
+  grid's left edge. The engine status line sits at the free right end of the
+  strip and compacts when the fifth RAW BYTES tab is shown.
+- **FX context muting** (`ctxOffFor()` + `FX_OFF_MUTE` in
+  `app.js`/`app-alt.js`/`app-alt-red.js`): when the FX mode (`p112`) is `OFF`,
+  every control in `DELAY / REVERB` and `SHIMMER` mutes — including the MODE
+  selector, which stays clickable at reduced opacity — and `CLOCK` (`p148`) is
+  live only in the delay mode. Muted controls are grayed out
   (`.ctl.off { opacity: .35; filter: grayscale(.7); }`), value arcs included.
-  Panels themselves never darken; only controls mute.
+  Panels keep their normal face; only controls mute.
 
 `app.js` is the flat renderer. `style.css` carries the layout chrome, the
 numeric fields, the segmented controls and the pickers. `app-alt.js` /
@@ -66,12 +66,12 @@ renderer with the tactile skin layered on (`TSKIN` palette, `KSKIN` knob
 paint); the two tactile files share the neutral chassis and white text and
 differ only in their accent family.
 
-## Porting
+## JUCE parity
 
-`HANDOFF.md` is the authoritative description of the current mockup state,
-the exact skin values and the deltas that were ported into the C++ JUCE editor
-(`src/gui/*.cpp`). The C++ editor now implements the shared corrections and the
-tactile skin; `settings.json` carries `gui`, `chrome` and `colorway`.
+The C++ editor in `src/gui/` implements the same layout and same-slot controls;
+`makeControl` selects them by parameter id while the shared layout table keeps
+the original widget types. `settings.json` carries `gui`, `chrome` and
+`colorway`; theme values are in `src/gui/Theme.cpp`.
 
 ## Generated files
 
@@ -88,8 +88,5 @@ After editing `layout.json`:
 python tools/gen_ui_layout.py
 python mockup/gen_data.py      # only if params.json or the banks change
 ```
-
-The JUCE editor uses the same same-slot controls: `makeControl` selects them by
-parameter id while the shared layout table keeps the original widget types.
 
 The fonts in `fonts/` are Manrope (SIL Open Font License, `fonts/OFL-Manrope.txt`).

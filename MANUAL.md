@@ -707,7 +707,7 @@ The distortion here is the **post-mix** distortion — different from the per-vo
 
 A stereo chorus with a short delay line, one modulation LFO and a feedback path. Low DELAY with high FEEDBACK gets into flanger territory; long DELAY with a slow RATE is the lush widening chorus.
 
-**DEPTH** is the swing in frames: depth / 128 × 8 × DELAY. **MIX 127** is fully wet (dry 0). The 1.26 laws are measured from the firmware; the earlier build's depth was slightly larger at long delays.
+**DEPTH** is the swing in frames: depth / 128 × 8 × DELAY. **MIX 127** is fully wet (dry 0).
 
 ### 9.4 Delay / Reverb
 
@@ -984,8 +984,9 @@ Missing or invalid values fall back to those defaults, unknown keys are
 preserved, and writes are atomic. The `gui`, `chrome` and `colorway` keys are
 described in 11.4.
 
-The header status line shows the version and `ENGINE / HOST / LATENCY /
-VOICES` above the patch buttons; the engine credit is on the logo tooltip.
+The `ENGINE / HOST / LATENCY / VOICES` status line sits at the right end of
+the tab strip (and compacts when the RAW BYTES tab is shown); the version and
+the engine credit are on the logo tooltip.
 
 ### 11.6 Loading, saving and bank folders
 

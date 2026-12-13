@@ -45,9 +45,10 @@ html, body { margin: 0; height: 100%; background: #06080b; font-family: "Manrope
 .btn { background: var(--button); border: 1px solid var(--buttonLine); border-color: color-mix(in srgb, var(--buttonLine) 50%, transparent); border-radius: 3px; color: var(--buttonText);
   font-family: Manrope; font-weight: 700; cursor: pointer; padding: 0; }
 .btn:hover { border-color: var(--buttonHot); color: #fff; }
-.tab { background: var(--tab); border: 1px solid var(--tabLine); border-bottom: 0; border-radius: 4px 4px 0 0; color: var(--tabText);
+.tab { background: transparent; border: 0; border-radius: 3px; color: var(--tabText);
   font-family: Manrope; font-weight: 700; cursor: pointer; padding: 0; }
-.tab.on { background: var(--tabOn); border-color: var(--tabOnLine); color: var(--tabOnText); }
+.tab:hover { background: color-mix(in srgb, var(--tabOn) 70%, var(--header)); color: var(--title); }
+.tab.on, .tab.on:hover { background: var(--tabOn); color: var(--tabOnText); }
 .namef { background: var(--well); border: 1px solid var(--wellLine); border-radius: 3px; color: var(--wellText);
   font-family: Manrope; font-weight: 700; padding: 0 8px; }
 svg.k { position: absolute; cursor: ns-resize; overflow: visible; }

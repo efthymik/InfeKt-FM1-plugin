@@ -209,8 +209,7 @@ public:
     }
 
     /* Buttons: header buttons ("primary": an accent outline), the page tabs
-     * ("tab": open at the bottom, an accent bar when on) and the LCD's
-     * arrows. */
+     * (flat segments on the chrome plate) and the LCD's arrows. */
     void drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&,
                               bool highlighted, bool down) override
     {
@@ -221,16 +220,13 @@ public:
         auto r = b.getLocalBounds().toFloat();
         if (static_cast<bool>(b.getProperties()["tab"])) {
             const bool on = b.getToggleState();
-            juce::Path shape;
-            shape.addRoundedRectangle(r.getX() + 0.5f, r.getY() + 0.5f, r.getWidth() - 1.0f,
-                                      r.getHeight(), 4.0f, 4.0f, true, true, false, false);
-            g.setColour(colour(on ? palette().tabOn : palette().tab));
-            g.fillPath(shape);
-            g.setColour(colour(on ? palette().tabOnLine : palette().tabLine));
-            g.strokePath(shape, juce::PathStrokeType(1.0f));
-            if (on) {
-                g.setColour(colour(palette().accent));
-                g.fillRoundedRectangle(r.getX() + 10.0f, r.getY(), r.getWidth() - 20.0f, 2.0f, 1.0f);
+            if (on || highlighted) {
+                auto fill = colour(on ? palette().tabOn
+                                      : palette().tabOn.withAlpha(0.70f));
+                if (down)
+                    fill = fill.brighter(0.04f);
+                g.setColour(fill);
+                g.fillRoundedRectangle(r, 3.0f);
             }
             return;
         }
@@ -475,25 +471,13 @@ private:
         auto r = b.getLocalBounds().toFloat();
         if (static_cast<bool>(b.getProperties()["tab"])) {
             const bool on = b.getToggleState();
-            auto rr = r.reduced(0.5f);
-            juce::Path shape;
-            shape.addRoundedRectangle(rr.getX(), rr.getY(), rr.getWidth(), rr.getHeight(),
-                                      3.0f, 3.0f, true, true, false, false);
-            auto fill = colour(on ? palette().tabOn : palette().tab);
-            if (down)
-                fill = fill.darker(0.06f);
-            else if (highlighted)
-                fill = fill.brighter(0.08f);
-            g.setColour(fill);
-            g.fillPath(shape);
-            g.setColour(colour(on ? palette().tabOnLine : palette().tabLine));
-            g.strokePath(shape, juce::PathStrokeType(1.0f));
-            g.setColour(juce::Colours::white.withAlpha(0.04f));
-            g.fillRect(rr.getX() + 1.0f, rr.getY() + 0.5f, rr.getWidth() - 2.0f, 1.0f);
-            if (on) {
-                g.setColour(colour(palette().accent));
-                g.fillRoundedRectangle(r.getX() + 10.0f, r.getY(), r.getWidth() - 20.0f,
-                                       2.0f, 1.0f);
+            if (on || highlighted) {
+                auto fill = colour(on ? palette().tabOn
+                                      : palette().tabOn.withAlpha(0.70f));
+                if (down)
+                    fill = fill.darker(0.06f);
+                g.setColour(fill);
+                g.fillRoundedRectangle(r, 3.0f);
             }
             return;
         }

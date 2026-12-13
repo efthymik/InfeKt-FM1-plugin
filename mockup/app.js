@@ -922,12 +922,11 @@ function patch(body) {
 const sourceLabel = () => (source.bank === 2 ? "INIT" : (source.bank ? "B" : "A") + String(source.slot + 1).padStart(3, "0"));
 function header() {
   const bg = box("", 0, 0, M.canvasW, M.headerH);
-  Object.assign(bg.style, { background: T.header, borderBottom: `1px solid ${T.headerLine}` });
+  Object.assign(bg.style, { background: T.header });
   const logo = text("", 14, 10, 160, 26, { size: M.fLogo, color: T.title, track: 0.03 });
   logo.innerHTML = `INFEKT<span style="position:static;color:${T.accent}">-FM1</span>`;
-  text("VA SYNTHESIZER", 15, 34, 160, 11, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
-  text("VERSION 0.1.0", 15, 46, 160, 10,
-       { size: 8, weight: 700, color: T.footerText, track: 0.08 });
+  logo.title = "ENGINE BY J0KERPACK — VERSION 0.1.0";
+  text("VA SYNTHESIZER", 15, 36, 160, 11, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
 
   const prev = box("btn", 172, 7, 24, 44, canvas, "button");
   const lcd = box("", 196, 7, 352, 44);
@@ -952,13 +951,13 @@ function header() {
 
   let x = 584;
   for (const [label, w] of [["BROWSE", 72], ["INIT", 50], ["SAVE", 54], ["SAVE AS", 72], ["IMPORT", 66], ["EXPORT", 66]]) {
-    const b = box("btn", x, 20, w, 26, canvas, "button");
+    const b = box("btn", x, 16, w, 26, canvas, "button");
     b.textContent = label;
     Object.assign(b.style, { fontSize: M.fButton + "px", letterSpacing: 0.04 * M.fButton + "px" });
     x += w + 5;
   }
-  text("UI", 1004, 20, 24, 26, { size: M.fHint, color: T.hint, align: "r", track: 0.1 });
-  const ui = box("combo", 1032, 20, 76, 26, canvas, "select");
+  text("UI", 1004, 16, 24, 26, { size: M.fHint, color: T.hint, align: "r", track: 0.1 });
+  const ui = box("combo", 1032, 16, 76, 26, canvas, "select");
   ui.style.fontSize = M.fCombo + "px";
   for (const t of ["AUTO", "90%", "100%", "110%", "125%", "150%", "200%"]) { const o = document.createElement("option"); o.textContent = t; ui.appendChild(o); }
 }
@@ -979,10 +978,23 @@ function latency(host, mode) {
   if (mode <= 0 || host === 44100) return 128;
   return Math.round((128 + half(44100, host, mode)) * host / 44100 + half(host, 44100, mode));
 }
+let statusEl = null;
+let layoutStatus = () => {};
 function statusBand() {
-  const x = 584, y = 3, w = 524, h = 12;
-  const status = text("", x, y, w, h,
-                      { size: 9.5, weight: 500, color: T.footerText, track: 0.04 });
+  const x = 698, y = M.headerH + 11, w = M.canvasW - M.padX - x, h = 12;
+  statusEl = text("", x, y, w, h,
+                  { size: 9.5, weight: 500, color: T.footerText, align: "r", track: 0.04 });
+  const status = statusEl;
+  layoutStatus = () => {
+    const raw = pages.length > 4 && pages[4].tab.style.display !== "none";
+    const sx = raw ? M.padX + 5 * (M.tabW + M.tabGap) + 8
+                   : M.padX + 4 * (M.tabW + M.tabGap) + 10;
+    statusEl.style.left = sx + "px";
+    statusEl.style.width = (M.canvasW - M.padX - sx) + "px";
+    statusEl.style.fontSize = (raw ? 8 : 9.5) + "px";
+    statusEl.style.letterSpacing = (raw ? 0.02 * 8 : 0.04 * 9.5) + "px";
+  };
+  layoutStatus();
   const upd = () => {
     const host = 48000, engine = state.resampler ? 44100 : host;
     const v = s => `<span style="position:static;color:${T.footerValue};font-weight:700">${s}</span>`;
@@ -994,21 +1006,18 @@ function statusBand() {
 const pages = [];
 function tabs() {
   const bg = box("", 0, M.headerH, M.canvasW, M.navH);
-  Object.assign(bg.style, { background: T.bg, borderBottom: `1px solid ${T.headerLine}` });
+  Object.assign(bg.style, { background: T.header, borderBottom: `1px solid ${T.headerLine}` });
   UI.pages.forEach((p, i) => {
-    const t = box("tab", 12 + i * (M.tabW + M.tabGap), M.headerH + 4, M.tabW, M.navH - 4, canvas, "button");
+    const t = box("tab", M.padX + i * (M.tabW + M.tabGap), M.headerH + 4, M.tabW - 8, M.navH - 9, canvas, "button");
     t.textContent = p.name;
     Object.assign(t.style, { fontSize: M.fTab + "px", letterSpacing: 0.08 * M.fTab + "px" });
-    const bar = box("", 10, 0, M.tabW - 20, 2, t);
-    Object.assign(bar.style, { background: T.accent, borderRadius: "0 0 1px 1px", display: "none" });
     t.onclick = () => show(i);
-    pages[i] = { tab: t, bar, els: [] };
+    pages[i] = { tab: t, els: [] };
   });
 }
 function show(i) {
   pages.forEach((p, j) => {
     p.tab.classList.toggle("on", i === j);
-    p.bar.style.display = i === j ? "block" : "none";
     p.els.forEach(e => (e.style.display = i === j ? "" : "none"));
   });
 }
@@ -1036,8 +1045,10 @@ refreshHeader();
 show(0);
 if (pages.length > 4) {
   pages[4].tab.style.display = "none";
+  layoutStatus();
   window.__setRawPage = visible => {
     pages[4].tab.style.display = visible ? "" : "none";
+    layoutStatus();
     if (visible) show(4);
     else if (pages[4].tab.classList.contains("on")) show(3);
   };
