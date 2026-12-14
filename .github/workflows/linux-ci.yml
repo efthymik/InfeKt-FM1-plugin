@@ -24,13 +24,18 @@ jobs:
             ubuntu:20.04 \
             bash /src/.github/scripts/linux-ci-20.04.sh
 
+      - name: Package Linux deliverables
+        run: |
+          mkdir -p dist/InfeKt-FM1
+          cp -r build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3 dist/InfeKt-FM1/
+          cp build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap dist/InfeKt-FM1/
+          cp build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1 dist/InfeKt-FM1/
+          tar -czf dist/InfeKt-FM1-linux-x86_64.tar.gz -C dist InfeKt-FM1
+
       - name: Upload Linux deliverables
         uses: actions/upload-artifact@v7
         with:
           name: InfeKt-FM1-linux-x86_64
-          path: |
-            build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
-            build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
-            build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
+          path: dist/InfeKt-FM1-linux-x86_64.tar.gz
           if-no-files-found: error
           retention-days: 14

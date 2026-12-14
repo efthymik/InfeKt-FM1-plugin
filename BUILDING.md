@@ -157,9 +157,9 @@ opens the patch browser):
   --scale 1.35 --gui flat --colorway cobalt --page 0
 ```
 
-The `screenshots/` set is 150% renders of the tactile Cobalt skin and the flat
-Cobalt and Virus Red skins, made with `--scale 1.5` (`--browser` for the
-patch-browser shot).
+The `screenshots/` set is 150% renders of the tactile Cobalt and tactile Virus
+Red skins and the flat Cobalt and Virus Red skins, made with `--scale 1.5`
+(`--browser` for the patch-browser shot).
 
 ## 6. Validate the VST3 builds
 

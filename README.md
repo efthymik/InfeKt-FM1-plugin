@@ -6,7 +6,7 @@ One instance is one complete, independent synth part: two oscillators plus sub, 
 
 <img src="screenshots/00-osc-filter-tactile-cobalt.png" alt="InfeKt-FM1 editor in the tactile Cobalt skin" width="100%">
 
-<img src="screenshots/01-osc-filter-cobalt.png" alt="InfeKt-FM1 editor in the flat Cobalt colorway" width="100%">
+<img src="screenshots/07-osc-filter-tactile-virus-red.png" alt="InfeKt-FM1 editor in the tactile Virus Red skin" width="100%">
 
 <img src="screenshots/06-osc-filter-virus-red.png" alt="InfeKt-FM1 editor in the flat Virus Red colorway" width="100%">
 
