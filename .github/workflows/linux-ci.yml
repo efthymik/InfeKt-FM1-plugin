@@ -37,5 +37,6 @@ jobs:
         with:
           name: InfeKt-FM1-linux-x86_64
           path: dist/InfeKt-FM1-linux-x86_64.tar.gz
+          archive: false
           if-no-files-found: error
           retention-days: 14
