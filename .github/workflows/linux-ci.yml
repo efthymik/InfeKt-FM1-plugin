@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Linux CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build and test in Ubuntu 20.04
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src" \
+            -w /src \
+            ubuntu:20.04 \
+            bash /src/.github/scripts/linux-ci-20.04.sh
