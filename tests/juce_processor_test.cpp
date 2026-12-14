@@ -79,6 +79,16 @@ juce::String jsonString(const juce::var& root, const juce::String& key)
     return {};
 }
 
+int jsonInt(const juce::var& root, const juce::String& key, int fallback)
+{
+    if (auto* object = root.getDynamicObject()) {
+        const auto value = object->getProperty(key);
+        if (value.isInt() || value.isDouble())
+            return static_cast<int>(value);
+    }
+    return fallback;
+}
+
 void setChoice(infekt::InfektJuceProcessor& processor, const juce::String& id, int index)
 {
     if (auto* p = processor.parameters().getParameter(id))
@@ -197,6 +207,59 @@ void testSettingsAndAppearance()
     check(!invalid.showRawPatchBytes, "invalid raw flag falls back");
     check(invalid.resamplerDefault == 3, "invalid resampler falls back");
     check(file.existsAsFile(), "invalid settings are not overwritten by a read");
+
+    const auto invalidText = file.loadFileAsString();
+    check(infekt::gui::paths::ensureSettingsFile(),
+          "invalid values do not block settings check");
+    check(file.loadFileAsString() == invalidText,
+          "settings migration does not rewrite present invalid values");
+
+    file.replaceWithText("{\"uiScale\":\"125\",\"custom\":\"keep\"}");
+    check(infekt::gui::paths::ensureSettingsFile(),
+          "partial settings file is migrated");
+    const auto migrated = readJson(file);
+    check(jsonString(migrated, "uiScale") == "125",
+          "settings migration keeps existing uiScale");
+    check(jsonString(migrated, "custom") == "keep",
+          "settings migration keeps unknown keys");
+    check(jsonString(migrated, "gui") == "tactile",
+          "settings migration adds tactile gui");
+    check(jsonString(migrated, "chrome") == "frameless-cards",
+          "settings migration adds frameless-cards chrome");
+    check(jsonString(migrated, "colorway") == "cobalt",
+          "settings migration adds cobalt colorway");
+    check(!jsonBool(migrated, "showRawPatchBytes", true),
+          "settings migration adds raw flag off");
+    check(jsonInt(migrated, "resamplerDefault", -1) == 3,
+          "settings migration adds High resampling default");
+
+    file.replaceWithText("{\"gui\":\"flat\",\"colorway\":\"virus-red\"}");
+    check(infekt::gui::paths::ensureSettingsFile(),
+          "partial themed settings file is migrated");
+    const auto themed = readJson(file);
+    check(jsonString(themed, "gui") == "flat",
+          "settings migration preserves flat gui");
+    check(jsonString(themed, "colorway") == "virus-red",
+          "settings migration preserves virus-red colorway");
+    check(jsonString(themed, "chrome") == "frameless-cards",
+          "settings migration adds missing chrome for flat");
+
+    const juce::String corrupt = "{\"broken\":";
+    file.replaceWithText(corrupt);
+    check(!infekt::gui::paths::ensureSettingsFile(),
+          "corrupt settings are not reported as migrated");
+    check(file.loadFileAsString() == corrupt,
+          "corrupt settings file is left untouched by migration");
+    check(!infekt::gui::paths::writeSettings({{"resamplerDefault", 3}}),
+          "settings write refuses a corrupt file");
+    check(file.loadFileAsString() == corrupt,
+          "corrupt settings file is left untouched by write");
+    const auto corruptLoaded = infekt::gui::paths::loadAppSettings();
+    check(corruptLoaded.gui == "tactile"
+              && corruptLoaded.colorway == "cobalt"
+              && corruptLoaded.resamplerDefault == 3,
+          "corrupt settings fall back to defaults in memory");
+    file.deleteFile();
 
     using namespace infekt::gui;
     const auto quiet = resolveAppearance("quiet-frames", "cobalt");

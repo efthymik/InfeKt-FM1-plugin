@@ -981,7 +981,10 @@ editor open:
 
 `uiScale` is `"auto"` or a percent; `resamplerDefault` is 0..3 (Off..High).
 Missing or invalid values fall back to those defaults, unknown keys are
-preserved, and writes are atomic. The `gui`, `chrome` and `colorway` keys are
+preserved, and writes are atomic. When the editor opens, missing keys are added
+with those defaults; existing keys, including `gui` and `colorway`, are never
+rewritten. An unreadable `settings.json` is left untouched and the built-in
+defaults are used in memory. The `gui`, `chrome` and `colorway` keys are
 described in 11.4.
 
 The `ENGINE / HOST / LATENCY / VOICES` status line sits at the right end of

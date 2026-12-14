@@ -33,8 +33,10 @@ juce::File xdgDir(const char* variable, const juce::String& fallback)
                               : home().getChildFile(fallback);
 }
 
-juce::DynamicObject::Ptr readObject()
+juce::DynamicObject::Ptr readObject(bool* valid = nullptr)
 {
+    if (valid)
+        *valid = true;
     const auto file = settingsFile();
     if (!file.existsAsFile())
         return new juce::DynamicObject();
@@ -42,6 +44,8 @@ juce::DynamicObject::Ptr readObject()
     const auto parsed = juce::JSON::parse(file);
     if (auto* object = parsed.getDynamicObject())
         return object;
+    if (valid)
+        *valid = false;
     return new juce::DynamicObject();
 }
 
@@ -196,7 +200,10 @@ bool writeSettings(std::initializer_list<std::pair<juce::String, juce::var>> val
 {
     const auto file = settingsFile();
     const bool exists = file.existsAsFile();
-    auto object = readObject();
+    bool valid = true;
+    auto object = readObject(&valid);
+    if (!valid)
+        return false;
     if (!exists)
         setDefaults(*object);
     for (const auto& [key, value] : values)
@@ -218,9 +225,30 @@ bool saveAppSettings(const AppSettings& settings)
 
 bool ensureSettingsFile()
 {
-    if (settingsFile().existsAsFile())
-        return true;
-    return saveAppSettings(AppSettings{});
+    const auto file = settingsFile();
+    if (!file.existsAsFile())
+        return saveAppSettings(AppSettings{});
+
+    bool valid = true;
+    auto object = readObject(&valid);
+    if (!valid)
+        return false;
+
+    const AppSettings defaults;
+    bool changed = false;
+    const auto addIfMissing = [&](const juce::Identifier& key, const juce::var& value) {
+        if (!object->hasProperty(key)) {
+            object->setProperty(key, value);
+            changed = true;
+        }
+    };
+    addIfMissing("uiScale", defaults.uiScale);
+    addIfMissing("gui", defaults.gui);
+    addIfMissing("chrome", defaults.chrome);
+    addIfMissing("colorway", defaults.colorway);
+    addIfMissing("showRawPatchBytes", defaults.showRawPatchBytes);
+    addIfMissing("resamplerDefault", defaults.resamplerDefault);
+    return changed ? writeObject(*object) : true;
 }
 
 bool writeFileAtomically(const juce::File& target, const void* data, std::size_t size)
