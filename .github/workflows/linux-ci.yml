@@ -23,3 +23,14 @@ jobs:
             -w /src \
             ubuntu:20.04 \
             bash /src/.github/scripts/linux-ci-20.04.sh
+
+      - name: Upload Linux deliverables
+        uses: actions/upload-artifact@v7
+        with:
+          name: InfeKt-FM1-linux-x86_64
+          path: |
+            build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
+            build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
+            build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
+          if-no-files-found: error
+          retention-days: 14
