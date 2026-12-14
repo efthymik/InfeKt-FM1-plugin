@@ -26,10 +26,10 @@ More views, including the LFO / MATRIX, EFFECTS, ARP / SETTINGS and patch browse
 
 There are no prebuilt packages or installers yet; build from source.
 
-Prerequisites: CMake 3.25+, Ninja, GCC or Clang, and the VST3 SDK.
+Prerequisites: CMake 3.25+, Ninja, GCC or Clang, and the initialized submodules (VST3 SDK, JUCE, clap-juce-extensions).
 
 ```sh
-./tools/fetch_vst3sdk.sh
+git submodule update --init --recursive
 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
@@ -45,8 +45,9 @@ The built plugins land under `build/infekt-fm1-juce_artefacts/Release/`. Full Li
 |---|---|
 | **[MANUAL.md](MANUAL.md)** | Player's guide: signal flow, every control, the raw bytes, and the full parameter reference |
 | **[BUILDING.md](BUILDING.md)** | Linux dependencies, build options, tests, validator and manual checks |
-| **[UPSTREAM.md](UPSTREAM.md)** | Engine provenance and the pinned VST3 SDK |
+| **[UPSTREAM.md](UPSTREAM.md)** | Engine and SDK provenance and pins |
 | **[mockup/README.md](mockup/README.md)** | The interactive HTML editor mockup |
+| **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** | Third-party components and licences |
 | **[resources/factory/CREDITS.txt](resources/factory/CREDITS.txt)** | Factory bank authors and permissions |
 
 ## Licensing

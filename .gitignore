@@ -1,6 +1,23 @@
+# Build outputs
 build/
-third_party/vst3sdk/
-*.wav
-*.vst3/
 build-tsan/
 build-asan/
+cmake-build-*/
+
+# Local tooling / IDE metadata
+.vscode/
+.idea/
+.opencode/
+
+# Compiled plugin bundles and objects
+*.vst3/
+*.vst3
+*.clap
+*.so
+*.dll
+*.dylib
+*.o
+*.a
+
+# Audio artifacts
+*.wav

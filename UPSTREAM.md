@@ -21,9 +21,24 @@ bit-identical at 44.1 kHz with `SY_OPT=0` and `SY_OSC_CLEAN=0`.
 VST3 SDK:
 
 - Repository: https://github.com/steinbergmedia/vst3sdk
+- Submodule: `third_party/vst3sdk`
 - Pinned commit: `3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96`
 - Tag: `v3.8.1_build_84`
-- Fetched by `tools/fetch_vst3sdk.sh`; not vendored into this repository.
+- Licence: MIT
+
+JUCE:
+
+- Repository: https://github.com/juce-framework/JUCE
+- Submodule: `third_party/JUCE`
+- Pinned commit: `91ad83ae34a81e0833b1a2b0866f54846370ae53` (8.0.15)
+- Licence: AGPLv3 or commercial
+
+clap-juce-extensions:
+
+- Repository: https://github.com/free-audio/clap-juce-extensions
+- Submodule: `third_party/clap-juce-extensions`
+- Pinned commit: `55525c9858d4b25687be7759a5e0f70eccef218e`
+- Licence: MIT
 
 The plugin does not include the FM-1 app layer (sequencer, drum machine, pattern launcher, panel UI,
 patch manager). Those live in upstream `firmware/cleaner/fm1/`, not in `engine/`.

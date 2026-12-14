@@ -23,18 +23,21 @@ On older distributions use `libwebkit2gtk-4.0-dev` and `libfreetype6-dev`
 instead; JUCE 8 falls back to WebKit 4.0 when 4.1 is absent. The WebKit packages
 are only needed for the JUCE editor, not for the raw VST3 or the tests.
 
-## 2. The VST3 SDK
+## 2. Submodules
 
-The SDK is not vendored; a script fetches the pinned revision into
-`third_party/vst3sdk`:
+The VST3 SDK, JUCE and `clap-juce-extensions` are pinned Git submodules under
+`third_party/`. Initialize them recursively before configuring:
 
 ```sh
-./tools/fetch_vst3sdk.sh
+git submodule update --init --recursive
 ```
 
-The pinned commit is in `third_party/vst3sdk.commit`. JUCE 8.0.15 and
-`clap-juce-extensions` are fetched by CMake at configure time, so the first
-configure needs network access.
+Pinned revisions:
+- `third_party/vst3sdk` — `3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96`
+- `third_party/JUCE` — `91ad83ae34a81e0833b1a2b0866f54846370ae53` (8.0.15)
+- `third_party/clap-juce-extensions` — `55525c9858d4b25687be7759a5e0f70eccef218e`
+
+No network access is needed after the submodules are initialized.
 
 ## 3. Configure and build
 
@@ -62,8 +65,8 @@ Useful options:
 |---|---|
 | `-DINFEKT_JUCE=OFF` | raw VST3, tests and the validator target only — no JUCE, no editor |
 | `-DINFEKT_CLAP=OFF` | JUCE VST3 and Standalone, without CLAP |
-| `-DINFEKT_JUCE_DIR=/path/to/JUCE` | use a local JUCE instead of fetching it |
-| `-DINFEKT_CLAP_EXT_DIR=/path/to/clap-juce-extensions` | use a local checkout |
+| `-DINFEKT_JUCE_DIR=/path/to/JUCE` | override the JUCE submodule path |
+| `-DINFEKT_CLAP_EXT_DIR=/path/to/clap-juce-extensions` | override the clap-juce-extensions submodule path |
 
 On Linux/ELF, the shared modules are linked with version scripts:
 `resources/vst3.map` exports only `GetPluginFactory`, `ModuleEntry` and

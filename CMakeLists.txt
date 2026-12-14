@@ -36,24 +36,18 @@ set(INFEKT_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/engine" CACHE PATH "Engin
 # regression/validator target.  Set INFEKT_JUCE=OFF for a raw-only build.
 option(INFEKT_JUCE "Build the JUCE VST3/CLAP/Standalone shell" ON)
 option(INFEKT_CLAP "Build CLAP through clap-juce-extensions" ON)
-set(INFEKT_JUCE_DIR "" CACHE PATH "Local JUCE source directory (empty: fetch 8.0.15)")
-set(INFEKT_CLAP_EXT_DIR "" CACHE PATH "Local clap-juce-extensions source directory")
+set(INFEKT_JUCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE"
+    CACHE PATH "JUCE source directory (pinned submodule)")
+set(INFEKT_CLAP_EXT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/clap-juce-extensions"
+    CACHE PATH "clap-juce-extensions source directory (pinned submodule)")
 
 if(INFEKT_JUCE)
     set(JUCE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(JUCE_BUILD_EXTRAS OFF CACHE BOOL "" FORCE)
-    include(FetchContent)
-    if(INFEKT_JUCE_DIR)
-        add_subdirectory("${INFEKT_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce")
-    else()
-        FetchContent_Declare(JUCE
-            GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-            GIT_TAG 8.0.15
-            GIT_SHALLOW TRUE
-            GIT_PROGRESS TRUE
-        )
-        FetchContent_MakeAvailable(JUCE)
+    if(NOT EXISTS "${INFEKT_JUCE_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "JUCE submodule missing at ${INFEKT_JUCE_DIR}; run: git submodule update --init --recursive")
     endif()
+    add_subdirectory("${INFEKT_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce")
 
     juce_add_binary_data(infektFonts SOURCES
         resources/fonts/Manrope-400-Regular.ttf
@@ -62,17 +56,11 @@ if(INFEKT_JUCE)
     )
 
     if(INFEKT_CLAP)
-        if(INFEKT_CLAP_EXT_DIR)
-            add_subdirectory("${INFEKT_CLAP_EXT_DIR}"
-                             "${CMAKE_BINARY_DIR}/clap-juce-extensions")
-        else()
-            FetchContent_Declare(clap-juce-extensions
-                GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
-                GIT_TAG 55525c9858d4b25687be7759a5e0f70eccef218e
-                GIT_SUBMODULES_RECURSE TRUE
-            )
-            FetchContent_MakeAvailable(clap-juce-extensions)
+        if(NOT EXISTS "${INFEKT_CLAP_EXT_DIR}/CMakeLists.txt")
+            message(FATAL_ERROR "clap-juce-extensions submodule missing at ${INFEKT_CLAP_EXT_DIR}; run: git submodule update --init --recursive")
         endif()
+        add_subdirectory("${INFEKT_CLAP_EXT_DIR}"
+                         "${CMAKE_BINARY_DIR}/clap-juce-extensions")
     endif()
 endif()
 
@@ -84,6 +72,9 @@ set(SMTG_ENABLE_WAYLAND_SUPPORT OFF CACHE BOOL "" FORCE)
 # Keep the build self-contained: never create a link in the user's VST3 folder.
 set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)
 set(SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst3sdk")
+if(NOT EXISTS "${SDK_ROOT}/CMakeLists.txt")
+    message(FATAL_ERROR "VST3 SDK submodule missing at ${SDK_ROOT}; run: git submodule update --init --recursive")
+endif()
 add_subdirectory(third_party/vst3sdk EXCLUDE_FROM_ALL)
 
 set(ENGINE_SOURCES
