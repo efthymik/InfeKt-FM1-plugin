@@ -3,6 +3,7 @@ build/
 build-tsan/
 build-asan/
 cmake-build-*/
+dist/
 
 # Local tooling / IDE metadata
 .vscode/

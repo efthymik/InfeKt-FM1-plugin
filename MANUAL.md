@@ -965,7 +965,8 @@ resampling mode as defaults for new instances. A project always restores its own
 resampling setting; loading a project never changes the defaults.
 
 `settings.json` lives beside the user data (Linux:
-`~/.config/InfeKt-FM1/settings.json`) and is created with defaults on the first
+`~/.config/InfeKt-FM1/settings.json`; Windows:
+`%APPDATA%\InfeKt-FM1\settings.json`) and is created with defaults on the first
 editor open:
 
 ```json

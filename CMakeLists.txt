@@ -3,6 +3,21 @@ cmake_minimum_required(VERSION 3.25)
 
 project(InfeKtFM1VST3 VERSION 0.1.0 LANGUAGES C CXX)
 
+# Windows 10 1607 x64 is the floor (JUCE 8's deployment target); one build
+# runs on Windows 10 and 11.  The static CRT keeps the modules free of a
+# VC++ redistributable dependency on a clean machine, and SMTG_USE_STATIC_CRT
+# makes the VST3 SDK's own libraries match.
+if(WIN32)
+    add_compile_definitions(
+        _WIN32_WINNT=0x0A00
+        WINVER=0x0A00
+        NTDDI_VERSION=0x0A000002
+    )
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    set(SMTG_USE_STATIC_CRT ON CACHE BOOL "use static CRT on Windows")
+    message(STATUS "Windows target: 10.0.1607 (x64), static CRT")
+endif()
+
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -96,17 +111,32 @@ set(ENGINE_DEFS
     SY_UNI_CAP
 )
 
+# Keep the engine's floating point deterministic.  clang-cl ignores
+# -ffp-contract=off and -fno-fast-math (it keeps contraction on), so pass them
+# through /clang: there; MSVC has no direct equivalent (clang-cl is the
+# supported Windows compiler).
+set(INFEKT_FP_PUBLIC_FLAGS "")
+set(INFEKT_FP_FLAGS "")
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    if(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(INFEKT_FP_PUBLIC_FLAGS /clang:-ffp-contract=off /clang:-fno-fast-math)
+    else()
+        set(INFEKT_FP_PUBLIC_FLAGS -ffp-contract=off -fno-fast-math)
+    endif()
+    set(INFEKT_FP_FLAGS ${INFEKT_FP_PUBLIC_FLAGS} -fno-math-errno -fno-strict-aliasing)
+    # The oracle targets historically used the public flags plus -fno-math-errno
+    # (not -fno-strict-aliasing); keep that exact set.
+    set(INFEKT_ORACLE_FP_FLAGS ${INFEKT_FP_PUBLIC_FLAGS} -fno-math-errno)
+endif()
+
 # One engine code copy. Every plugin instance owns a complete engine context
 # (sy_synth + sy_rv_t, heap-allocated per instance); nothing mutable is shared.
 add_library(infekt_engine STATIC ${ENGINE_SOURCES})
 target_include_directories(infekt_engine PUBLIC ${INFEKT_ENGINE_DIR})
 target_compile_definitions(infekt_engine PRIVATE ${ENGINE_DEFS})
 target_compile_options(infekt_engine PRIVATE
+    ${INFEKT_FP_FLAGS}
     $<$<C_COMPILER_ID:GNU,Clang>:
-        -ffp-contract=off
-        -fno-fast-math
-        -fno-math-errno
-        -fno-strict-aliasing
         -Wno-unused-parameter
         -Wno-unused-function
         -Wno-missing-braces
@@ -142,12 +172,32 @@ set(PLUGIN_SOURCES
 
 if(UNIX AND NOT APPLE)
     list(APPEND PLUGIN_SOURCES ${SDK_ROOT}/public.sdk/source/main/linuxmain.cpp)
+elseif(WIN32)
+    # The SDK adds this from smtg_target_make_plugin_package only when
+    # public_sdk_SOURCE_DIR is visible in the caller's scope; it is set inside
+    # the vst3sdk subdirectory, so add the Windows module entry explicitly
+    # (mirrors the Linux main above) to export InitDll/ExitDll.
+    list(APPEND PLUGIN_SOURCES ${SDK_ROOT}/public.sdk/source/main/dllmain.cpp)
 endif()
 
 smtg_add_vst3plugin(infekt-fm1
     PACKAGE_NAME "InfeKt-FM1"
     SOURCES_LIST ${PLUGIN_SOURCES}
 )
+
+# The VST3 SDK lays out the Windows bundle from CMAKE_CONFIGURATION_TYPES,
+# which is empty for a single-config Ninja build.  Put the raw VST3 DLL into
+# the bundle contents directly so the SDK's moduleinfo/validator post-build
+# steps find it.  (The JUCE VST3 target handles single-config itself.)
+if(WIN32 AND NOT CMAKE_CONFIGURATION_TYPES AND SMTG_CREATE_BUNDLE_FOR_WINDOWS AND TARGET infekt-fm1)
+    get_target_property(infekt_vst3_arch infekt-fm1 SMTG_WIN_ARCHITECTURE_NAME)
+    if(NOT infekt_vst3_arch)
+        set(infekt_vst3_arch "x86_64-win")
+    endif()
+    set_target_properties(infekt-fm1 PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY
+            "${CMAKE_BINARY_DIR}/VST3/$<CONFIG>/InfeKt-FM1.vst3/Contents/${infekt_vst3_arch}")
+endif()
 
 target_include_directories(infekt-fm1 PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -174,9 +224,10 @@ if(UNIX AND NOT APPLE)
 endif()
 infekt_static_runtime(infekt-fm1)
 
-# The engine is C99; keep its floating point behaviour stable.
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(infekt_engine PUBLIC -ffp-contract=off -fno-fast-math)
+# The engine is C99; keep its floating point behaviour stable.  These flags
+# propagate to the code that links the engine.
+if(INFEKT_FP_PUBLIC_FLAGS)
+    target_compile_options(infekt_engine PUBLIC ${INFEKT_FP_PUBLIC_FLAGS})
 endif()
 
 install(TARGETS infekt-fm1
@@ -537,9 +588,9 @@ target_compile_definitions(infekt_oracle_cli PRIVATE
     INFEKT_ENGINE_HAS_XCLK_UL=1
     INFEKT_ENGINE_HAS_XCLK_PW=1
 )
-target_compile_options(infekt_oracle_cli PRIVATE
-    $<$<C_COMPILER_ID:GNU,Clang>:-ffp-contract=off -fno-fast-math -fno-math-errno>
-)
+if(INFEKT_ORACLE_FP_FLAGS)
+    target_compile_options(infekt_oracle_cli PRIVATE ${INFEKT_ORACLE_FP_FLAGS})
+endif()
 target_link_libraries(infekt_oracle_cli PRIVATE infekt_engine)
 
 # The same renderer with the plugin engine built exactly as the oracle:
@@ -567,10 +618,12 @@ target_compile_definitions(infekt_oracle_cli_osc0 PRIVATE
     INFEKT_ENGINE_HAS_XCLK_UL=1
     INFEKT_ENGINE_HAS_XCLK_PW=1
 )
-target_compile_options(infekt_oracle_cli_osc0 PRIVATE
-    $<$<C_COMPILER_ID:GNU,Clang>:-ffp-contract=off -fno-fast-math -fno-math-errno>
-)
-target_link_libraries(infekt_oracle_cli_osc0 PRIVATE m)
+if(INFEKT_ORACLE_FP_FLAGS)
+    target_compile_options(infekt_oracle_cli_osc0 PRIVATE ${INFEKT_ORACLE_FP_FLAGS})
+endif()
+if(UNIX)
+    target_link_libraries(infekt_oracle_cli_osc0 PRIVATE m)
+endif()
 
 add_executable(infekt_oracle_corpus tests/oracle/make_corpus.cpp)
 target_include_directories(infekt_oracle_corpus PRIVATE

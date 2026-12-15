@@ -16,7 +16,9 @@
 namespace {
 
 struct Options {
-    juce::String out = "/tmp/infekt-tinyhost.png";
+    juce::String out = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                           .getChildFile("infekt-tinyhost.png")
+                           .getFullPathName();
     juce::String gui = "flat";
     juce::String colorway = "cobalt";
     int page = 0;

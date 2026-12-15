@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Windows CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build and test Windows 10 1607 x64 target
+        shell: pwsh
+        run: ./.github/scripts/windows-ci.ps1
+
+      - name: Upload Windows deliverables
+        uses: actions/upload-artifact@v7
+        with:
+          name: InfeKt-FM1-windows-x64
+          path: dist/InfeKt-FM1-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

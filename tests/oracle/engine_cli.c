@@ -30,6 +30,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Windows spells the reentrant tokenizer strtok_s. */
+#if defined(_WIN32) && !defined(strtok_r)
+#define strtok_r strtok_s
+#endif
+
 #include "synth.h"
 
 static sy_synth S;

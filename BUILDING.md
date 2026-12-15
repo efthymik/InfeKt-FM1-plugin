@@ -1,4 +1,7 @@
-# Building on Linux
+# Building
+
+Linux is the primary target; Windows 10 1607+ x64 is supported with clang-cl
+(see section 9). The rest of this document describes the Linux build.
 
 The build is CMake-based and has been built with GCC 11 on Ubuntu 20.04 and with
 newer GCC on current distributions. Clang works too. You need CMake 3.25 or
@@ -197,3 +200,71 @@ yourself if you want the host to find it.
 - A MIDI CC mapped to a patch byte (for example CC 40 to cutoff) moves the
   control and is saved with the project.
 - A project state saved before resampling existed loads with resampling off.
+
+## 9. Windows 10 1607+ x64
+
+The Windows build targets Windows 10 1607 x64 (JUCE 8's deployment target) and
+runs on Windows 10 and 11. It is built with **clang-cl, not MSVC**: the engine
+uses GNU attributes/builtins and `restrict`, which clang-cl accepts and MSVC
+does not. The modules use the static CRT (`/MT`), so no VC++ redistributable is
+required on the target machine.
+
+Prerequisites:
+
+- Visual Studio 2022 Build Tools with the Desktop C++ workload.
+- LLVM/clang-cl (the VS "C++ Clang tools for Windows" component or the LLVM
+  installer).
+- CMake 3.25+, Ninja.
+- Initialized submodules (`git submodule update --init --recursive`).
+
+From an x64 Developer Command Prompt:
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+      -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+cmake --build build -j
+cmake --build build --target infekt-fm1 infekt-fm1-juce_All infekt-fm1-juce_CLAP validator
+```
+
+Outputs:
+
+```text
+build/VST3/Release/InfeKt-FM1.vst3
+build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
+build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
+build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1.exe
+```
+
+Tests and validation (PowerShell, from the repository root):
+
+```powershell
+foreach ($t in @('render','state','state_extension','ab_plugin','midi','patch',
+                 'factory_render','factory_plugin','voices','input','multi_instance',
+                 'concurrent_instance','host_path','allocation','events','resampler',
+                 'robustness')) {
+    & ".\build\infekt_${t}_test.exe"
+}
+.\build\infekt-juce-processor-test_artefacts\Release\infekt-juce-processor-test.exe
+.\build\bin\Release\validator.exe .\build\VST3\Release\InfeKt-FM1.vst3
+.\build\bin\Release\validator.exe .\build\infekt-fm1-juce_artefacts\Release\VST3\InfeKt-FM1.vst3
+```
+
+The target is set in `CMakeLists.txt` with `_WIN32_WINNT=0x0A00`,
+`WINVER=0x0A00` and `NTDDI_VERSION=0x0A000002` (1607), and
+`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` (`/MT`). The engine keeps
+`-ffp-contract=off` through `/clang:-ffp-contract=off`, because clang-cl
+ignores the plain flag and would otherwise keep FMA contraction on.
+
+The Windows editor and test paths use the platform's temporary directory; the
+settings live in `%APPDATA%\InfeKt-FM1\settings.json` and the patches in
+`%APPDATA%\InfeKt-FM1\Patches` (JUCE's `userApplicationDataDirectory`).
+
+CI runs the same build and tests on `windows-2022` (Windows Server 2022, the
+Windows 10 21H2 kernel) in `.github/workflows/windows-ci.yml`. That runner is
+not a real Windows 10 1607 machine; a smoke test on the target machine is still
+needed. The packaged `.vst3`/`.clap`/`.exe` are uploaded as a CI artifact.
+
+The CI also audits the DLL export tables: the raw and JUCE VST3 DLLs must expose
+only `GetPluginFactory`, `InitDll` and `ExitDll`, and the CLAP DLL only
+`clap_entry`. This is the Windows equivalent of the Linux
+`resources/vst3.map` and `resources/clap.map` version scripts.

@@ -26,7 +26,7 @@ More views, including the LFO / MATRIX, EFFECTS, ARP / SETTINGS and patch browse
 
 There are no prebuilt packages or installers yet; build from source.
 
-Prerequisites: CMake 3.25+, Ninja, GCC or Clang, and the initialized submodules (VST3 SDK, JUCE, clap-juce-extensions).
+Prerequisites: CMake 3.25+, Ninja, GCC, Clang or clang-cl, and the initialized submodules (VST3 SDK, JUCE, clap-juce-extensions).
 
 ```sh
 git submodule update --init --recursive
@@ -37,7 +37,7 @@ cmake --build build --target infekt-fm1-juce_All -j   # VST3 + Standalone
 cmake --build build --target infekt-fm1-juce_CLAP -j  # CLAP
 ```
 
-The built plugins land under `build/infekt-fm1-juce_artefacts/Release/`. Full Linux instructions, build options, test binaries and VST3 validation are in **[BUILDING.md](BUILDING.md)**.
+The built plugins land under `build/infekt-fm1-juce_artefacts/Release/`. On Windows 10 1607+ x64, build with clang-cl from an x64 Developer Command Prompt; the Windows section of **[BUILDING.md](BUILDING.md)** has the exact commands, outputs and tests. Full build instructions, options, test binaries and VST3 validation are in **[BUILDING.md](BUILDING.md)**.
 
 ## Documentation
 
