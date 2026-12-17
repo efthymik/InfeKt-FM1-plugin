@@ -24,7 +24,7 @@ sudo apt install build-essential git ninja-build pkg-config \
 
 On older distributions use `libwebkit2gtk-4.0-dev` and `libfreetype6-dev`
 instead; JUCE 8 falls back to WebKit 4.0 when 4.1 is absent. The WebKit packages
-are only needed for the JUCE editor, not for the raw VST3 or the tests.
+are only needed for the JUCE editor, not for the engine tests or oracle.
 
 ## 2. Submodules
 
@@ -44,7 +44,7 @@ No network access is needed after the submodules are initialized.
 
 ## 3. Configure and build
 
-Full build (raw VST3, JUCE VST3/CLAP/Standalone and the tests):
+Full build (JUCE VST3/CLAP/Standalone and the tests):
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -66,7 +66,7 @@ Useful options:
 
 | Option | Effect |
 |---|---|
-| `-DINFEKT_JUCE=OFF` | raw VST3, tests and the validator target only — no JUCE, no editor |
+| `-DINFEKT_JUCE=OFF` | engine/patch tests and the oracle only — no plugin, no editor |
 | `-DINFEKT_CLAP=OFF` | JUCE VST3 and Standalone, without CLAP |
 | `-DINFEKT_JUCE_DIR=/path/to/JUCE` | override the JUCE submodule path |
 | `-DINFEKT_CLAP_EXT_DIR=/path/to/clap-juce-extensions` | override the clap-juce-extensions submodule path |
@@ -74,8 +74,7 @@ Useful options:
 On Linux/ELF, the shared modules are linked with version scripts:
 `resources/vst3.map` exports only `GetPluginFactory`, `ModuleEntry` and
 `ModuleExit`; `resources/clap.map` exports only `clap_entry`. Engine, JUCE and
-parser symbols stay local. The raw VST3 target and the JUCE VST3/CLAP targets
-use the same maps.
+parser symbols stay local. The JUCE VST3 and CLAP targets use the maps.
 
 The Linux plugin modules, CLAP and Standalone also link `libstdc++` and
 `libgcc_s` statically (`-static-libstdc++ -static-libgcc`) when the compiler
@@ -86,7 +85,6 @@ list `libstdc++.so` or `libgcc_s.so`.
 ## 4. Outputs
 
 ```text
-build/VST3/Release/InfeKt-FM1.vst3
 build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
 build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
 build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
@@ -95,7 +93,6 @@ build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
 Building a single target is faster while iterating:
 
 ```sh
-cmake --build build --target infekt-fm1              # raw VST3
 cmake --build build --target infekt-fm1-juce_VST3    # JUCE VST3
 cmake --build build --target infekt_resampler_test   # one test binary
 ```
@@ -106,8 +103,8 @@ The tests are plain binaries; there is no CTest registration, so run them
 directly:
 
 ```sh
-for t in render state state_extension ab_plugin midi patch factory_render \
-         factory_plugin voices input multi_instance concurrent_instance host_path allocation \
+for t in state_extension patch factory_render \
+         voices input multi_instance concurrent_instance host_path allocation \
          events resampler robustness; do
     echo "== infekt_${t}_test"
     ./build/infekt_${t}_test || echo "FAILED: $t"
@@ -164,14 +161,13 @@ The `screenshots/` set is 150% renders of the tactile Cobalt and tactile Virus
 Red skins and the flat Cobalt and Virus Red skins, made with `--scale 1.5`
 (`--browser` for the patch-browser shot).
 
-## 6. Validate the VST3 builds
+## 6. Validate the VST3 build
 
 ```sh
-./build/bin/Release/validator build/VST3/Release/InfeKt-FM1.vst3
 ./build/bin/Release/validator build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
 ```
 
-Both should pass 47/47 tests.
+It should pass 47/47 tests.
 
 ## 7. Install and try
 
@@ -182,9 +178,6 @@ mkdir -p ~/.vst3 ~/.clap
 cp -r build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3 ~/.vst3/
 cp build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap ~/.clap/
 ```
-
-The raw SDK build does not create a link in `~/.vst3`; install the built bundle
-yourself if you want the host to find it.
 
 ## 8. Things to check by hand
 
@@ -223,13 +216,12 @@ From an x64 Developer Command Prompt:
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
       -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
 cmake --build build -j
-cmake --build build --target infekt-fm1 infekt-fm1-juce_All infekt-fm1-juce_CLAP validator
+cmake --build build --target infekt-fm1-juce_All infekt-fm1-juce_CLAP validator
 ```
 
 Outputs:
 
 ```text
-build/VST3/Release/InfeKt-FM1.vst3
 build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3
 build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
 build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1.exe
@@ -238,14 +230,13 @@ build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1.exe
 Tests and validation (PowerShell, from the repository root):
 
 ```powershell
-foreach ($t in @('render','state','state_extension','ab_plugin','midi','patch',
-                 'factory_render','factory_plugin','voices','input','multi_instance',
+foreach ($t in @('state_extension','patch',
+                 'factory_render','voices','input','multi_instance',
                  'concurrent_instance','host_path','allocation','events','resampler',
                  'robustness')) {
     & ".\build\infekt_${t}_test.exe"
 }
 .\build\infekt-juce-processor-test_artefacts\Release\infekt-juce-processor-test.exe
-.\build\bin\Release\validator.exe .\build\VST3\Release\InfeKt-FM1.vst3
 .\build\bin\Release\validator.exe .\build\infekt-fm1-juce_artefacts\Release\VST3\InfeKt-FM1.vst3
 ```
 
@@ -264,7 +255,7 @@ Windows 10 21H2 kernel) in `.github/workflows/windows-ci.yml`. That runner is
 not a real Windows 10 1607 machine; a smoke test on the target machine is still
 needed. The packaged `.vst3`/`.clap`/`.exe` are uploaded as a CI artifact.
 
-The CI also audits the DLL export tables: the raw and JUCE VST3 DLLs must expose
-only `GetPluginFactory`, `InitDll` and `ExitDll`, and the CLAP DLL only
+The CI also audits the DLL export tables: the JUCE VST3 DLL must expose only
+`GetPluginFactory`, `InitDll` and `ExitDll`, and the CLAP DLL only
 `clap_entry`. This is the Windows equivalent of the Linux
 `resources/vst3.map` and `resources/clap.map` version scripts.

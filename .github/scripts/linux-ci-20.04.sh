@@ -45,12 +45,11 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CXX_COMPILER=g++-11
 
 cmake --build build -j"$(nproc)" -- -k 0
-cmake --build build --target infekt-fm1 infekt-fm1-juce_All infekt-fm1-juce_CLAP validator \
+cmake --build build --target infekt-fm1-juce_All infekt-fm1-juce_CLAP validator \
     -j"$(nproc)"
 
 # Strip the deliverable binaries before validation so the shipped files are tested.
 deliverables=(
-    build/VST3/Release/InfeKt-FM1.vst3/Contents/x86_64-linux/InfeKt-FM1.so
     build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3/Contents/x86_64-linux/InfeKt-FM1.so
     build/infekt-fm1-juce_artefacts/Release/CLAP/InfeKt-FM1.clap
     build/infekt-fm1-juce_artefacts/Release/Standalone/InfeKt-FM1
@@ -69,8 +68,8 @@ trap 'kill "$XVFB_PID" 2>/dev/null || true' EXIT
 export DISPLAY=:99
 sleep 1
 
-for t in render state state_extension ab_plugin midi patch factory_render \
-         factory_plugin voices input multi_instance concurrent_instance host_path allocation \
+for t in state_extension patch factory_render \
+         voices input multi_instance concurrent_instance host_path allocation \
          events resampler robustness; do
     echo "== infekt_${t}_test"
     ./build/infekt_${t}_test
@@ -78,9 +77,6 @@ done
 
 echo "== infekt-juce-processor-test"
 ./build/infekt-juce-processor-test_artefacts/Release/infekt-juce-processor-test
-
-echo "== validator (raw VST3)"
-./build/bin/Release/validator build/VST3/Release/InfeKt-FM1.vst3
 
 echo "== validator (JUCE VST3)"
 ./build/bin/Release/validator build/infekt-fm1-juce_artefacts/Release/VST3/InfeKt-FM1.vst3

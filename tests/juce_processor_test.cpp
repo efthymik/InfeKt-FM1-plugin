@@ -54,6 +54,9 @@ void resetSettings()
         {"colorway", "cobalt"},
         {"showRawPatchBytes", false},
         {"resamplerDefault", 3},
+        {"reverbFullDefault", true},
+        {"oscCleanDefault", true},
+        {"filterSmoothDefault", true},
     });
 }
 
@@ -153,7 +156,9 @@ void testFirstEditorOpenCreatesSettings()
     const auto defaults = infekt::gui::paths::loadAppSettings();
     check(defaults.gui == "tactile" && defaults.chrome == "frameless-cards"
               && defaults.colorway == "cobalt" && defaults.uiScale == "auto"
-              && defaults.resamplerDefault == 3 && !defaults.showRawPatchBytes,
+              && defaults.resamplerDefault == 3 && !defaults.showRawPatchBytes
+              && defaults.reverbFullDefault && defaults.oscCleanDefault
+              && defaults.filterSmoothDefault,
           "first editor open writes the defaults");
 }
 
@@ -169,6 +174,9 @@ void testSettingsAndAppearance()
     check(missing.colorway == "cobalt", "missing settings use cobalt");
     check(!missing.showRawPatchBytes, "missing settings hide the raw page");
     check(missing.resamplerDefault == 3, "missing settings use High resampling");
+    check(missing.reverbFullDefault, "missing settings use full-rate reverb");
+    check(missing.oscCleanDefault, "missing settings use clean oscillators");
+    check(missing.filterSmoothDefault, "missing settings use smooth filter knobs");
 
     check(infekt::gui::paths::ensureSettingsFile(), "first open creates settings.json");
     check(file.existsAsFile(), "settings.json exists after the first open");
@@ -179,6 +187,9 @@ void testSettingsAndAppearance()
     check(jsonString(created, "colorway") == "cobalt", "created colorway key");
     check(!jsonBool(created, "showRawPatchBytes", true), "created raw flag");
     check(jsonString(created, "uiScale") == "auto", "created ui key");
+    check(jsonBool(created, "reverbFullDefault", false), "created full-rate reverb default");
+    check(jsonBool(created, "oscCleanDefault", false), "created clean oscillator default");
+    check(jsonBool(created, "filterSmoothDefault", false), "created smooth filter default");
 
     file.replaceWithText(
         "{\"uiScale\":\"125\",\"gui\":\"flat\",\"chrome\":\"hairlines\","
@@ -198,7 +209,8 @@ void testSettingsAndAppearance()
     file.replaceWithText(
         "{\"uiScale\":\"huge\",\"gui\":\"bogus\",\"chrome\":\"bogus\","
         "\"colorway\":\"nope\",\"showRawPatchBytes\":\"yes\","
-        "\"resamplerDefault\":9}");
+        "\"resamplerDefault\":9,\"reverbFullDefault\":\"yes\","
+        "\"oscCleanDefault\":0,\"filterSmoothDefault\":null}");
     const auto invalid = infekt::gui::paths::loadAppSettings();
     check(invalid.uiScale == "auto", "invalid uiScale falls back");
     check(invalid.gui == "tactile", "invalid gui falls back");
@@ -206,6 +218,9 @@ void testSettingsAndAppearance()
     check(invalid.colorway == "cobalt", "invalid colorway falls back");
     check(!invalid.showRawPatchBytes, "invalid raw flag falls back");
     check(invalid.resamplerDefault == 3, "invalid resampler falls back");
+    check(invalid.reverbFullDefault, "invalid reverb full default falls back");
+    check(invalid.oscCleanDefault, "invalid osc clean default falls back");
+    check(invalid.filterSmoothDefault, "invalid filter smooth default falls back");
     check(file.existsAsFile(), "invalid settings are not overwritten by a read");
 
     const auto invalidText = file.loadFileAsString();
@@ -232,6 +247,12 @@ void testSettingsAndAppearance()
           "settings migration adds raw flag off");
     check(jsonInt(migrated, "resamplerDefault", -1) == 3,
           "settings migration adds High resampling default");
+    check(jsonBool(migrated, "reverbFullDefault", false),
+          "settings migration adds full-rate reverb default");
+    check(jsonBool(migrated, "oscCleanDefault", false),
+          "settings migration adds clean oscillator default");
+    check(jsonBool(migrated, "filterSmoothDefault", false),
+          "settings migration adds smooth filter default");
 
     file.replaceWithText("{\"gui\":\"flat\",\"colorway\":\"virus-red\"}");
     check(infekt::gui::paths::ensureSettingsFile(),
@@ -257,7 +278,9 @@ void testSettingsAndAppearance()
     const auto corruptLoaded = infekt::gui::paths::loadAppSettings();
     check(corruptLoaded.gui == "tactile"
               && corruptLoaded.colorway == "cobalt"
-              && corruptLoaded.resamplerDefault == 3,
+              && corruptLoaded.resamplerDefault == 3
+              && corruptLoaded.reverbFullDefault && corruptLoaded.oscCleanDefault
+              && corruptLoaded.filterSmoothDefault,
           "corrupt settings fall back to defaults in memory");
     file.deleteFile();
 
@@ -325,6 +348,22 @@ void testResamplingDefaultsAndState()
     }
     resetSettings();
 
+    infekt::gui::paths::writeSettings({
+        {"reverbFullDefault", false},
+        {"oscCleanDefault", false},
+        {"filterSmoothDefault", false},
+    });
+    {
+        infekt::InfektJuceProcessor seeded;
+        check(seeded.parameters().getRawParameterValue("reverbFull")->load() < 0.5f,
+              "new processor seeds Reverb Full from settings");
+        check(seeded.parameters().getRawParameterValue("oscClean")->load() < 0.5f,
+              "new processor seeds Osc Clean from settings");
+        check(seeded.parameters().getRawParameterValue("filterSmooth")->load() < 0.5f,
+              "new processor seeds Filter Smooth from settings");
+    }
+    resetSettings();
+
     juce::MemoryBlock offState;
     {
         infekt::InfektJuceProcessor source;
@@ -387,6 +426,12 @@ void testZoomAndDefaults()
         check(editor->getWidth() == 1400 && editor->getHeight() == 775,
               "reopened editor keeps the session zoom");
         setChoice(processor, "resampler", 2);
+        if (auto* p = processor.parameters().getParameter("reverbFull"))
+            p->setValueNotifyingHost(0.0f);
+        if (auto* p = processor.parameters().getParameter("oscClean"))
+            p->setValueNotifyingHost(0.0f);
+        if (auto* p = processor.parameters().getParameter("filterSmooth"))
+            p->setValueNotifyingHost(1.0f);
         if (auto* save = findButton(*editor, "SAVE DEFAULTS"))
             save->onClick();
         else
@@ -396,9 +441,18 @@ void testZoomAndDefaults()
     const auto saved = infekt::gui::paths::loadAppSettings();
     check(saved.uiScale == "125", "SAVE DEFAULTS writes the zoom");
     check(saved.resamplerDefault == 2, "SAVE DEFAULTS writes the resampler");
+    check(!saved.reverbFullDefault, "SAVE DEFAULTS writes Reverb Full default");
+    check(!saved.oscCleanDefault, "SAVE DEFAULTS writes Osc Clean default");
+    check(saved.filterSmoothDefault, "SAVE DEFAULTS writes Filter Smooth default");
 
     {
         infekt::InfektJuceProcessor fresh;
+        check(fresh.parameters().getRawParameterValue("reverbFull")->load() < 0.5f,
+              "new instance starts from saved Reverb Full default");
+        check(fresh.parameters().getRawParameterValue("oscClean")->load() < 0.5f,
+              "new instance starts from saved Osc Clean default");
+        check(fresh.parameters().getRawParameterValue("filterSmooth")->load() >= 0.5f,
+              "new instance starts from saved Filter Smooth default");
         std::unique_ptr<juce::AudioProcessorEditor> editor(fresh.createEditor());
         check(editor->getWidth() == 1400 && editor->getHeight() == 775,
               "new instance starts from the saved zoom default");
@@ -872,6 +926,9 @@ int main()
           "JUCE A001 did not load exactly");
 
     infekt::EngineHost reference;
+    reference.setReverbFull(processor.parameters().getRawParameterValue("reverbFull")->load() > 0.5f);
+    reference.setOscClean(processor.parameters().getRawParameterValue("oscClean")->load() > 0.5f);
+    reference.setFilterSmooth(processor.parameters().getRawParameterValue("filterSmooth")->load() > 0.5f);
     reference.prepare(44100.0);
     reference.setPatch(a001.bytes.data());
     reference.setShimmer(a001.shim.data(), a001.wGlide);
@@ -904,7 +961,11 @@ int main()
     check(renderOk, "JUCE render matches the engine reference");
 
     if (auto* reverb = processor.parameters().getParameter("reverbFull"))
-        reverb->setValueNotifyingHost(1.0f);
+        reverb->setValueNotifyingHost(0.0f);
+    if (auto* osc = processor.parameters().getParameter("oscClean"))
+        osc->setValueNotifyingHost(0.0f);
+    if (auto* smooth = processor.parameters().getParameter("filterSmooth"))
+        smooth->setValueNotifyingHost(1.0f);
     if (auto* hostBpm = processor.parameters().getParameter("hostBpm"))
         hostBpm->setValueNotifyingHost(1.0f);
 
@@ -915,8 +976,12 @@ int main()
     infekt::Patch restoredPatch;
     restored.getCurrentPatch(restoredPatch);
     check(restoredPatch == a001, "JUCE state did not restore A001");
-    check(restored.parameters().getRawParameterValue("reverbFull")->load() >= 0.5f,
+    check(restored.parameters().getRawParameterValue("reverbFull")->load() < 0.5f,
           "JUCE state did not restore Reverb Full");
+    check(restored.parameters().getRawParameterValue("oscClean")->load() < 0.5f,
+          "JUCE state did not restore Osc Clean");
+    check(restored.parameters().getRawParameterValue("filterSmooth")->load() >= 0.5f,
+          "JUCE state did not restore Filter Smooth");
     check(restored.parameters().getRawParameterValue("hostBpm")->load() >= 0.5f,
           "JUCE state did not restore Host BPM Sync");
 

@@ -392,6 +392,8 @@ public:
             tabs_[static_cast<std::size_t>(i)].setToggleState(on, juce::dontSendNotification);
             pages_[static_cast<std::size_t>(i)]->setVisible(on);
         }
+        if (currentPage_ == 3 && defaultsSection_)
+            defaultsSection_->refresh();
     }
 
     int currentPage() const { return currentPage_; }
@@ -565,12 +567,29 @@ private:
         return mode == "auto" ? juce::String("AUTO") : mode + "%";
     }
 
+    bool boolParam(const char* id) const
+    {
+        if (auto* v = processor_.parameters().getRawParameterValue(id))
+            return v->load() > 0.5f;
+        return false;
+    }
+
+    juce::String soundDefaultsText() const
+    {
+        return juce::String("REV FULL ") + (boolParam("reverbFull") ? "ON" : "OFF")
+             + "   OSC CLEAN " + (boolParam("oscClean") ? "ON" : "OFF")
+             + "   FLT SMOOTH " + (boolParam("filterSmooth") ? "ON" : "OFF");
+    }
+
     void saveDefaults()
     {
         const auto mode = owner_.scaleMode();
         paths::writeSettings({
             {"uiScale", mode},
             {"resamplerDefault", resamplerIndex()},
+            {"reverbFullDefault", boolParam("reverbFull")},
+            {"oscCleanDefault", boolParam("oscClean")},
+            {"filterSmoothDefault", boolParam("filterSmooth")},
         });
         if (defaultsSection_)
             defaultsSection_->refresh();
@@ -592,6 +611,7 @@ private:
                 actions.rawVisible = [this] { return rawVisible_; };
                 actions.zoomText = [this] { return zoomText(); };
                 actions.resamplingText = [this] { return resamplerText(); };
+                actions.soundDefaultsText = [this] { return soundDefaultsText(); };
 
                 auto section = makeSection(
                     context_, placed.index,
@@ -747,6 +767,8 @@ private:
             status_ = s;
             repaint(698, m::headerH + 11, m::canvasW - m::padX - 698, 12);
         }
+        if (currentPage_ == 3 && defaultsSection_)
+            defaultsSection_->refresh();
     }
 
     void refreshScaleCombo()

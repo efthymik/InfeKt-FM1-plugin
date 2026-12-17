@@ -960,9 +960,10 @@ reload live. The palette, chrome and tactile tables are in `src/gui/Theme.cpp`.
 ### 11.5 Settings and zoom
 
 UI zoom is global and remembered for the session, not stored in the project.
-`SAVE DEFAULTS` on ARP / SETTINGS stores the current zoom and the current
-resampling mode as defaults for new instances. A project always restores its own
-resampling setting; loading a project never changes the defaults.
+`SAVE DEFAULTS` on ARP / SETTINGS stores the current zoom, resampling mode and
+sound-quality switches (`REV FULL`, `OSC CLEAN`, `FLT SMOOTH`) as defaults for
+new instances. A project always restores its own sound settings; loading a
+project never changes the defaults.
 
 `settings.json` lives beside the user data (Linux:
 `~/.config/InfeKt-FM1/settings.json`; Windows:
@@ -976,17 +977,22 @@ editor open:
   "chrome": "frameless-cards",
   "colorway": "cobalt",
   "showRawPatchBytes": false,
-  "resamplerDefault": 3
+  "resamplerDefault": 3,
+  "reverbFullDefault": true,
+  "oscCleanDefault": true,
+  "filterSmoothDefault": true
 }
 ```
 
 `uiScale` is `"auto"` or a percent; `resamplerDefault` is 0..3 (Off..High).
-Missing or invalid values fall back to those defaults, unknown keys are
-preserved, and writes are atomic. When the editor opens, missing keys are added
-with those defaults; existing keys, including `gui` and `colorway`, are never
-rewritten. An unreadable `settings.json` is left untouched and the built-in
-defaults are used in memory. The `gui`, `chrome` and `colorway` keys are
-described in 11.4.
+`reverbFullDefault`, `oscCleanDefault` and `filterSmoothDefault` are booleans
+for new instances; their built-in defaults are on (best sound quality), and a
+project's saved state overrides them. Missing or invalid values fall back to
+those defaults, unknown keys are preserved, and writes are atomic. When the
+editor opens, missing keys are added with those defaults; existing keys,
+including `gui` and `colorway`, are never rewritten. An unreadable
+`settings.json` is left untouched and the built-in defaults are used in memory.
+The `gui`, `chrome` and `colorway` keys are described in 11.4.
 
 The `ENGINE / HOST / LATENCY / VOICES` status line sits at the right end of
 the tab strip (and compacts when the RAW BYTES tab is shown); the version and
@@ -1068,11 +1074,11 @@ Ranges are as displayed. "Bipolar" means the display runs from −64 to +63 arou
 
 | Parameter | Range | Default | Notes |
 |---|---|---|---|
-| RESAMPLING | Off / Low / Medium / High | High | engine rate conversion (section 1) |
+| RESAMPLING | Off / Low / Medium / High | High | engine rate conversion (section 1); new-instance default from `resamplerDefault` |
 | HOST BPM | on/off | off | follow the DAW tempo; otherwise patch TEMPO |
-| REV FULL | on/off | off | full-rate reverb |
-| OSC CLEAN | on/off | off | cleaner oscillator steps |
-| FLT SMOOTH | on/off | off | glide on cutoff/resonance knob moves |
+| REV FULL | on/off | on | full-rate reverb; new-instance default from `reverbFullDefault` |
+| OSC CLEAN | on/off | on | cleaner oscillator steps; new-instance default from `oscCleanDefault` |
+| FLT SMOOTH | on/off | on | glide on cutoff/resonance knob moves; new-instance default from `filterSmoothDefault` |
 | BYPASS | on/off | off | |
 | MAX VOICES | 1 … 128 | 32 | 1 = mono |
 | SHIM ROUTE 1 … 12 | 0 / 1 / 2 | 0 | routes a matrix slot (1–9), an LFO assign (10–11) or LFO 3 (12) to shimmer AMOUNT (1) or MODULATION (2); see 9.6 |

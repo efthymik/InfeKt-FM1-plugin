@@ -23,6 +23,7 @@ struct SectionActions {
     std::function<bool()> rawVisible;
     std::function<juce::String()> zoomText;
     std::function<juce::String()> resamplingText;
+    std::function<juce::String()> soundDefaultsText;
 };
 
 class SectionPanel : public juce::Component {
@@ -120,7 +121,7 @@ private:
     SectionActions actions_;
     juce::TextButton save_;
     juce::ToggleButton raw_;
-    juce::String zoom_, resampling_, status_;
+    juce::String zoom_, resampling_, sound_, status_;
 };
 
 std::unique_ptr<SectionPanel> makeSection(ControlContext& context, int section,

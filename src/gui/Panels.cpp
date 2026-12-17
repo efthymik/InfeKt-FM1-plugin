@@ -481,6 +481,7 @@ void DefaultsSection::refresh()
         raw_.setToggleState(actions_.rawVisible(), juce::dontSendNotification);
     zoom_ = actions_.zoomText ? actions_.zoomText() : juce::String();
     resampling_ = actions_.resamplingText ? actions_.resamplingText() : juce::String();
+    sound_ = actions_.soundDefaultsText ? actions_.soundDefaultsText() : juce::String();
     repaint();
 }
 
@@ -517,9 +518,18 @@ void DefaultsSection::paintBody(juce::Graphics& g)
                juce::Justification::centredLeft, false);
 
     g.setColour(palette().hint);
+    g.setFont(LF::font(m::fHint, LF::bold, 0.06f));
+    g.drawText("SOUND DEFAULTS", bx + 4, by + 67, 108, 16,
+               juce::Justification::centredLeft, false);
+    g.setColour(palette().title);
+    g.setFont(LF::font(m::fHint, LF::bold, 0.03f));
+    g.drawText(sound_, bx + 112, by + 67, layout::round(bw * 0.52) - 120, 16,
+               juce::Justification::centredLeft, true);
+
+    g.setColour(palette().hint);
     g.setFont(LF::font(m::fHint, LF::medium, 0.03f));
-    g.drawText("STORES THE CURRENT UI ZOOM AND RESAMPLING FOR NEW INSTANCES.",
-               bx + 4, by + 70, layout::round(bw * 0.52) - 12, 18,
+    g.drawText("SAVE DEFAULTS STORES ZOOM, RESAMPLING AND SOUND QUALITY FOR NEW INSTANCES.",
+               bx + 4, by + 86, layout::round(bw * 0.52) - 12, 15,
                juce::Justification::centredLeft, true);
 
     const int rx = bx + layout::round(bw * 0.52);

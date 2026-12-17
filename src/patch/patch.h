@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* The InfeKt-FM1 patch model: the canonical 256 bytes plus the shimmer
- * extension.  This is framework-independent; the plugin, the raw VST3 and
- * the tests all use it. */
+ * extension.  This is framework-independent; the plugin and the tests all
+ * use it. */
 #pragma once
 
 #include <array>

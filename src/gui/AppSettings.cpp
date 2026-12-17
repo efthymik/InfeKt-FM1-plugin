@@ -115,9 +115,9 @@ juce::String validColorway(const juce::var& value)
     return "cobalt";
 }
 
-bool validRawFlag(const juce::var& value)
+bool validBool(const juce::var& value, bool fallback)
 {
-    return value.isBool() && static_cast<bool>(value);
+    return value.isBool() ? static_cast<bool>(value) : fallback;
 }
 
 int validResampler(const juce::var& value)
@@ -137,6 +137,9 @@ void setDefaults(juce::DynamicObject& object)
     object.setProperty("colorway", defaults.colorway);
     object.setProperty("showRawPatchBytes", defaults.showRawPatchBytes);
     object.setProperty("resamplerDefault", defaults.resamplerDefault);
+    object.setProperty("reverbFullDefault", defaults.reverbFullDefault);
+    object.setProperty("oscCleanDefault", defaults.oscCleanDefault);
+    object.setProperty("filterSmoothDefault", defaults.filterSmoothDefault);
 }
 
 } // namespace
@@ -191,8 +194,11 @@ AppSettings loadAppSettings()
     settings.gui = validGui(object->getProperty("gui"));
     settings.chrome = validChrome(object->getProperty("chrome"));
     settings.colorway = validColorway(object->getProperty("colorway"));
-    settings.showRawPatchBytes = validRawFlag(object->getProperty("showRawPatchBytes"));
+    settings.showRawPatchBytes = validBool(object->getProperty("showRawPatchBytes"), false);
     settings.resamplerDefault = validResampler(object->getProperty("resamplerDefault"));
+    settings.reverbFullDefault = validBool(object->getProperty("reverbFullDefault"), true);
+    settings.oscCleanDefault = validBool(object->getProperty("oscCleanDefault"), true);
+    settings.filterSmoothDefault = validBool(object->getProperty("filterSmoothDefault"), true);
     return settings;
 }
 
@@ -220,6 +226,9 @@ bool saveAppSettings(const AppSettings& settings)
         {"colorway", settings.colorway},
         {"showRawPatchBytes", settings.showRawPatchBytes},
         {"resamplerDefault", settings.resamplerDefault},
+        {"reverbFullDefault", settings.reverbFullDefault},
+        {"oscCleanDefault", settings.oscCleanDefault},
+        {"filterSmoothDefault", settings.filterSmoothDefault},
     });
 }
 
@@ -248,6 +257,9 @@ bool ensureSettingsFile()
     addIfMissing("colorway", defaults.colorway);
     addIfMissing("showRawPatchBytes", defaults.showRawPatchBytes);
     addIfMissing("resamplerDefault", defaults.resamplerDefault);
+    addIfMissing("reverbFullDefault", defaults.reverbFullDefault);
+    addIfMissing("oscCleanDefault", defaults.oscCleanDefault);
+    addIfMissing("filterSmoothDefault", defaults.filterSmoothDefault);
     return changed ? writeObject(*object) : true;
 }
 

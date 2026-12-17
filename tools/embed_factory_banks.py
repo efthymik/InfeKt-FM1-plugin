@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Embed resources/factory/*.syx as C++ byte arrays.
 
-The raw VST3 target and the JUCE target both use the same embedded bytes.  Run
+The JUCE target uses the embedded bytes.  Run
 this after replacing a factory .syx file.  --check verifies the committed source
 matches the resources.
 """

@@ -1,236 +1,129 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* State version 1 carries the patch extension and six engine globals.  The
- * layout is pre-stable: MAX VOICES and then RESAMPLING each widened it by one
- * byte, so a legacy three-global state decodes with MAX VOICES 32 and a
- * four-global one with resampling off, while anything shorter is rejected. */
-#include "plugin.h"
-#include "init_patch.h"
+/* PatchStateCodec: version 1 carries the patch extension and six engine
+ * globals.  The layout is pre-stable: MAX VOICES and then RESAMPLING each
+ * widened it by one byte, so a legacy three-global state decodes with MAX
+ * VOICES 32 and a four-global one with resampling off, while anything shorter
+ * is rejected. */
 #include "patch/patch_state.h"
-#include "public.sdk/source/vst/utility/memoryibstream.h"
+#include "plugin/init_patch.h"
 
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-using namespace Steinberg;
-using namespace Steinberg::Vst;
-
 namespace {
 
-constexpr uint32_t kMagic = 0x49464D31u; // IFM1
-constexpr uint32_t kVersion = 1u;
-
-void writeBytes(ResizableMemoryIBStream& stream, const void* data, int32 size)
+bool check(bool ok, const char* what)
 {
-    int32 written = 0;
-    stream.write(const_cast<void*>(data), size, &written);
-}
-
-template <typename T>
-void writeValue(ResizableMemoryIBStream& stream, const T& value)
-{
-    writeBytes(stream, &value, static_cast<int32>(sizeof value));
-}
-
-bool checkBytes(const std::vector<uint8_t>& got, std::size_t offset,
-                const void* expected, std::size_t size)
-{
-    if (offset + size > got.size())
-        return false;
-    return std::memcmp(got.data() + offset, expected, size) == 0;
+    if (!ok)
+        std::fprintf(stderr, "FAIL: %s\n", what);
+    return ok;
 }
 
 } // namespace
 
 int main()
 {
-    InfektProcessor processor;
-    if (processor.initialize(nullptr) != kResultOk) {
-        std::fprintf(stderr, "initialize failed\n");
-        return 1;
-    }
+    bool ok = true;
 
     const uint8_t shim[8] = {119, 1, 94, 43, 37, 0, 1, 57};
     uint8_t routes[12] = {};
     routes[11] = 2;
-    const uint8_t wGlide = 9;
-    const uint8_t globals[6] = {1, 0, 1, 32, 2, 1};
-    const uint8_t bypass = 0;
-    const int8_t sourceBank = 0;
-    const int8_t sourceSlot = 0;
 
-    uint8_t patch[256];
-    std::memcpy(patch, INIT_PATCH, sizeof patch);
-    patch[40] = 101;
-    /* A real factory value above the semantic room maximum. */
-    patch[117] = 69;
+    infekt::PatchState state;
+    std::memcpy(state.patch.bytes.data(), INIT_PATCH, 256);
+    state.patch.bytes[7] = 113;      /* preserved part-volume/raw byte */
+    state.patch.bytes[40] = 101;
+    state.patch.bytes[117] = 69;     /* a real factory value above the UI room max */
+    for (int i = 0; i < 8; ++i)
+        state.patch.shim[static_cast<std::size_t>(i)] = shim[i];
+    for (int i = 0; i < 12; ++i)
+        state.patch.routes[static_cast<std::size_t>(i)] = routes[i];
+    state.patch.wGlide = 9;
+    state.patch.hasExtension = true;
+    state.globals = {1, 0, 1, 32, 2, 1};
+    state.bypass = 0;
+    state.sourceBank = 0;
+    state.sourceSlot = 7;
 
-    ResizableMemoryIBStream input;
-    writeValue(input, kMagic);
-    writeValue(input, kVersion);
-    writeBytes(input, patch, sizeof patch);
-    writeBytes(input, shim, sizeof shim);
-    writeBytes(input, routes, sizeof routes);
-    writeValue(input, wGlide);
-    writeBytes(input, globals, sizeof globals);
-    writeValue(input, bypass);
-    writeValue(input, sourceBank);
-    writeValue(input, sourceSlot);
-    input.rewind();
+    const auto encoded = infekt::PatchStateCodec::encode(state);
+    ok &= check(encoded.size() == infekt::PatchStateCodec::size(),
+                "encoded state has the expected size");
+    ok &= check(infekt::PatchStateCodec::size() == 294,
+                "state layout is 294 bytes");
 
-    const tresult loaded = processor.setState(&input);
-    if (loaded != kResultOk) {
-        std::fprintf(stderr, "setState failed: %d\n", static_cast<int>(loaded));
-        return 1;
-    }
+    infekt::PatchState decoded;
+    ok &= check(infekt::PatchStateCodec::decode(encoded.data(), encoded.size(), decoded),
+                "state round-trips");
+    ok &= check(decoded.patch == state.patch, "patch bytes and extension round-trip");
+    ok &= check(decoded.patch.bytes[7] == 113, "raw byte 7 is preserved exactly");
+    ok &= check(decoded.patch.bytes[117] == 69, "byte 117 is not clamped by the codec");
+    ok &= check(decoded.globals == state.globals, "engine globals round-trip");
+    ok &= check(decoded.bypass == 0, "bypass round-trips");
+    ok &= check(decoded.sourceBank == 0 && decoded.sourceSlot == 7,
+                "source bank/slot round-trip");
 
-    /* the decoded MAX VOICES global reaches the parameter (1..128 in 127 steps) */
-    if (std::fabs(processor.getParamNormalized(403) - 31.0 / 127.0) > 1.0e-9) {
-        std::fprintf(stderr, "MAX VOICES global did not decode\n");
-        return 1;
-    }
-    /* and a changed value is encoded back into the 4th global */
-    processor.setParamNormalized(403, 6.0 / 127.0);
-    /* the 5th global (resampling 2: medium) reaches its parameter */
-    if (std::fabs(processor.getParamNormalized(404) - 2.0 / 3.0) > 1.0e-9) {
-        std::fprintf(stderr, "RESAMPLING global did not decode\n");
-        return 1;
-    }
-    if (processor.getParamNormalized(405) < 0.5) {
-        std::fprintf(stderr, "HOST BPM global did not decode\n");
-        return 1;
-    }
-
-    ResizableMemoryIBStream output;
-    if (processor.getState(&output) != kResultOk) {
-        std::fprintf(stderr, "getState failed\n");
-        return 1;
-    }
-
-    const uint8_t globalsOut[6] = {1, 0, 1, 7, 2, 1};
-
-    const auto bytes = output.take();
-    const std::size_t patchOffset = 8;
-    const std::size_t shimOffset = patchOffset + 256;
-    const std::size_t routesOffset = shimOffset + 8;
-    const std::size_t wGlideOffset = routesOffset + 12;
-    const std::size_t globalsOffset = wGlideOffset + 1;
-    const std::size_t bypassOffset = globalsOffset + 6;
-    const std::size_t sourceBankOffset = bypassOffset + 1;
-    const std::size_t sourceSlotOffset = sourceBankOffset + 1;
-
-    if (!checkBytes(bytes, patchOffset, patch, sizeof patch)
-        || !checkBytes(bytes, shimOffset, shim, sizeof shim)
-        || !checkBytes(bytes, routesOffset, routes, sizeof routes)
-        || !checkBytes(bytes, wGlideOffset, &wGlide, sizeof wGlide)
-        || !checkBytes(bytes, globalsOffset, globalsOut, sizeof globalsOut)
-        || !checkBytes(bytes, bypassOffset, &bypass, sizeof bypass)
-        || !checkBytes(bytes, sourceBankOffset, &sourceBank, sizeof sourceBank)
-        || !checkBytes(bytes, sourceSlotOffset, &sourceSlot, sizeof sourceSlot)) {
-        std::fprintf(stderr, "state extension did not round-trip\n");
-        return 1;
-    }
-
-    const double expectedRoom = 69.0 / 127.0;
-    if (std::fabs(processor.getParamNormalized(117) - expectedRoom) > 1.0e-9) {
-        std::fprintf(stderr, "byte 117 was clamped in the host parameter\n");
-        return 1;
-    }
-
-    /* The old pre-stable layout (no routes/W GLIDE/source/MAX VOICES) must be
-     * rejected by the raw plugin's fixed-size short read, even though the
-     * version is still 1. */
-    ResizableMemoryIBStream oldInput;
-    writeValue(oldInput, kMagic);
-    writeValue(oldInput, kVersion);
-    writeBytes(oldInput, patch, sizeof patch);
-    writeBytes(oldInput, shim, sizeof shim);
-    writeBytes(oldInput, globals, sizeof globals);
-    writeValue(oldInput, bypass);
-    oldInput.rewind();
-    if (processor.setState(&oldInput) == kResultOk) {
-        std::fprintf(stderr, "short old state was accepted\n");
-        return 1;
-    }
-
-    /* MAX VOICES 128 is reachable: the top step is 128, not 127 */
-    processor.setParamNormalized(403, 1.0);
+    /* MAX VOICES 128 is reachable and not masked or clamped. */
     {
-        ResizableMemoryIBStream top;
-        if (processor.getState(&top) != kResultOk) {
-            std::fprintf(stderr, "getState failed\n");
-            return 1;
-        }
-        const auto topBytes = top.take();
-        if (topBytes.size() <= globalsOffset + 3 || topBytes[globalsOffset + 3] != 128) {
-            std::fprintf(stderr, "MAX VOICES 128 did not encode\n");
-            return 1;
-        }
+        infekt::PatchState top = state;
+        top.globals[3] = 128;
+        const auto topBytes = infekt::PatchStateCodec::encode(top);
+        infekt::PatchState topDecoded;
+        ok &= check(infekt::PatchStateCodec::decode(topBytes.data(), topBytes.size(), topDecoded)
+                        && topDecoded.globals[3] == 128,
+                    "MAX VOICES 128 round-trips");
     }
 
-    /* The raw plugin reads a state saved before MAX VOICES (three globals) too:
-     * the stream is shorter, MAX VOICES comes back as 32, resampling off. */
+    /* Legacy four-global state (before RESAMPLING): MAX VOICES is kept and
+     * resampling / host-BPM get their legacy defaults. */
     {
-        infekt::PatchState sourceState;
-        sourceState.patch.bytes[40] = 77;
-        sourceState.globals = {1, 0, 1, 9, 3, 0};
-        auto legacyBytes = infekt::PatchStateCodec::encode(sourceState);
-        legacyBytes.erase(legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 3),
-                          legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
-        ResizableMemoryIBStream legacyInput;
-        writeBytes(legacyInput, legacyBytes.data(), static_cast<int32>(legacyBytes.size()));
-        legacyInput.rewind();
-        if (processor.setState(&legacyInput) != kResultOk) {
-            std::fprintf(stderr, "the raw plugin rejected a legacy three-global state\n");
-            return 1;
-        }
-        if (std::fabs(processor.getParamNormalized(403) - 31.0 / 127.0) > 1.0e-9
-            || std::fabs(processor.getParamNormalized(40) - 77.0 / 127.0) > 1.0e-9
-            || processor.getParamNormalized(404) != 0.0) {
-            std::fprintf(stderr, "the legacy state did not load\n");
-            return 1;
-        }
-    }
-
-    /* The codec: a state saved before RESAMPLING (four globals) keeps MAX
-     * VOICES and runs at the host rate; one saved before MAX VOICES (three)
-     * gets 32 as well; anything shorter fails. */
-    {
+        const std::size_t globalsOffset = 4 + 4 + 256 + 8 + 12 + 1;
         infekt::PatchState sourceState;
         sourceState.globals = {1, 0, 1, 9, 3, 0};
         auto fourBytes = infekt::PatchStateCodec::encode(sourceState);
         fourBytes.erase(fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 4),
                         fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
         infekt::PatchState fourDecoded;
-        if (!infekt::PatchStateCodec::decode(fourBytes.data(), fourBytes.size(), fourDecoded)
-            || fourDecoded.globals[3] != 9 || fourDecoded.globals[4] != 0
-            || fourDecoded.globals[5] != 0) {
-            std::fprintf(stderr, "legacy four-global state did not decode\n");
-            return 1;
-        }
+        ok &= check(infekt::PatchStateCodec::decode(fourBytes.data(), fourBytes.size(),
+                                                    fourDecoded)
+                        && fourDecoded.globals[3] == 9 && fourDecoded.globals[4] == 0
+                        && fourDecoded.globals[5] == 0,
+                    "legacy four-global state decodes");
 
-        auto legacyBytes = infekt::PatchStateCodec::encode(sourceState);
-        legacyBytes.erase(legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 3),
-                          legacyBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
-        infekt::PatchState legacyDecoded;
-        if (!infekt::PatchStateCodec::decode(legacyBytes.data(), legacyBytes.size(),
-                                             legacyDecoded)
-            || legacyDecoded.globals[0] != 1 || legacyDecoded.globals[2] != 1
-            || legacyDecoded.globals[3] != 32 || legacyDecoded.globals[4] != 0
-            || legacyDecoded.globals[5] != 0) {
-            std::fprintf(stderr, "legacy three-global state did not decode\n");
-            return 1;
-        }
-        legacyBytes.pop_back();
-        if (infekt::PatchStateCodec::decode(legacyBytes.data(), legacyBytes.size(),
-                                            legacyDecoded)) {
-            std::fprintf(stderr, "a too-short state was accepted\n");
-            return 1;
-        }
+        auto threeBytes = infekt::PatchStateCodec::encode(sourceState);
+        threeBytes.erase(threeBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 3),
+                         threeBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
+        infekt::PatchState threeDecoded;
+        ok &= check(infekt::PatchStateCodec::decode(threeBytes.data(), threeBytes.size(),
+                                                    threeDecoded)
+                        && threeDecoded.globals[0] == 1 && threeDecoded.globals[2] == 1
+                        && threeDecoded.globals[3] == 32 && threeDecoded.globals[4] == 0
+                        && threeDecoded.globals[5] == 0,
+                    "legacy three-global state decodes");
+        ok &= check(threeBytes.size() == infekt::PatchStateCodec::minSize(),
+                    "three-global state is the minimum accepted size");
+
+        threeBytes.pop_back();
+        ok &= check(!infekt::PatchStateCodec::decode(threeBytes.data(), threeBytes.size(),
+                                                     threeDecoded),
+                    "too-short state is rejected");
     }
 
-    std::printf("ok\n");
-    return 0;
+    /* Bad magic / version are rejected. */
+    {
+        auto bad = encoded;
+        bad[0] ^= 0xFF;
+        infekt::PatchState ignored;
+        ok &= check(!infekt::PatchStateCodec::decode(bad.data(), bad.size(), ignored),
+                    "bad magic is rejected");
+        bad = encoded;
+        bad[4] ^= 0x01;
+        ok &= check(!infekt::PatchStateCodec::decode(bad.data(), bad.size(), ignored),
+                    "bad version is rejected");
+    }
+
+    if (ok)
+        std::printf("ok\n");
+    return ok ? 0 : 1;
 }

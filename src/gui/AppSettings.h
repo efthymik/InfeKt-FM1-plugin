@@ -15,6 +15,9 @@ struct AppSettings {
     juce::String colorway = "cobalt";
     bool showRawPatchBytes = false;
     int resamplerDefault = 3;
+    bool reverbFullDefault = true;
+    bool oscCleanDefault = true;
+    bool filterSmoothDefault = true;
 };
 
 juce::File configDir();

@@ -117,6 +117,7 @@ InfektJuceProcessor::createLayout()
     using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
 
     Layout layout;
+    const auto settings = gui::paths::loadAppSettings();
 
     for (int b = 0; b < 256; ++b) {
         const PatchParamMeta& meta = kPatchMeta[b];
@@ -140,18 +141,17 @@ InfektJuceProcessor::createLayout()
     }
 
     layout.add(std::make_unique<AudioParameterBool>(
-        ParameterID{"reverbFull", 1}, "Reverb Full", false));
+        ParameterID{"reverbFull", 1}, "Reverb Full", settings.reverbFullDefault));
     layout.add(std::make_unique<AudioParameterBool>(
-        ParameterID{"oscClean", 1}, "Osc Clean", false));
+        ParameterID{"oscClean", 1}, "Osc Clean", settings.oscCleanDefault));
     layout.add(std::make_unique<AudioParameterBool>(
-        ParameterID{"filterSmooth", 1}, "Filter Smooth", false));
+        ParameterID{"filterSmooth", 1}, "Filter Smooth", settings.filterSmoothDefault));
     layout.add(std::make_unique<AudioParameterInt>(
         ParameterID{"maxVoices", 1}, "Max Voices", 1, 128, 32));
-    const int resamplerDefault = gui::paths::loadAppSettings().resamplerDefault;
     layout.add(std::make_unique<AudioParameterChoice>(
         ParameterID{"resampler", 1}, "Resampling",
         StringArray{"Off", "Low", "Medium", "High"},
-        juce::jlimit(0, 3, resamplerDefault),
+        juce::jlimit(0, 3, settings.resamplerDefault),
         AudioParameterChoiceAttributes().withAutomatable(false)));
     layout.add(std::make_unique<AudioParameterBool>(
         ParameterID{"hostBpm", 1}, "Host BPM Sync", false,
@@ -169,6 +169,9 @@ InfektJuceProcessor::InfektJuceProcessor()
       apvts_(*this, nullptr, "PARAMETERS", createLayout())
 {
     factoryLoaded_ = factory_.loadEmbedded();
+    host_.setReverbFull(getBoolParameter("reverbFull"));
+    host_.setOscClean(getBoolParameter("oscClean"));
+    host_.setFilterSmooth(getBoolParameter("filterSmooth"));
     setLatencySamples(host_.latencyFrames());
 
     for (int i = 0; i < 8; ++i)
@@ -223,6 +226,9 @@ void InfektJuceProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock
 {
     host_.setResampling(resamplingValue());
     host_.setMaxVoices(maxVoicesValue());
+    host_.setReverbFull(getBoolParameter("reverbFull"));
+    host_.setOscClean(getBoolParameter("oscClean"));
+    host_.setFilterSmooth(getBoolParameter("filterSmooth"));
     host_.prepare(sampleRate);
     setLatencySamples(host_.latencyFrames());
 }

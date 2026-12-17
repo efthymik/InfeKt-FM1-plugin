@@ -720,8 +720,12 @@ function defaultsPanel(body) {
   text("AUTO", bx + 78, by + 46, 80, 18, { size: M.fInfo, color: T.title });
   text("RESAMPLING", bx + 180, by + 46, 90, 18, { size: M.fInfo, color: T.hint, track: 0.06 });
   text("HIGH", bx + 274, by + 46, 80, 18, { size: M.fInfo, color: T.title });
-  text("STORES THE CURRENT UI ZOOM AND RESAMPLING FOR NEW INSTANCES.",
-       bx + 4, by + 70, Math.round(bw * 0.52) - 12, 18,
+  text("SOUND DEFAULTS", bx + 4, by + 67, 108, 16, { size: M.fHint, weight: 700, color: T.hint, track: 0.06 });
+  text("REV FULL ON   OSC CLEAN ON   FLT SMOOTH ON",
+       bx + 112, by + 67, Math.round(bw * 0.52) - 120, 16,
+       { size: M.fHint, weight: 700, color: T.title, track: 0.03 });
+  text("SAVE DEFAULTS STORES ZOOM, RESAMPLING AND SOUND QUALITY FOR NEW INSTANCES.",
+       bx + 4, by + 86, Math.round(bw * 0.52) - 12, 15,
        { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
   const rx = bx + Math.round(bw * 0.52);
   const toggle = box("led", rx, by + 12, M.ledW, M.ledH, canvas, "button");

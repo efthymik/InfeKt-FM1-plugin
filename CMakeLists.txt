@@ -47,9 +47,9 @@ endfunction()
 
 set(INFEKT_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/engine" CACHE PATH "Engine source directory")
 
-# JUCE shell: VST3, CLAP and Standalone.  The raw VST3 below remains the
-# regression/validator target.  Set INFEKT_JUCE=OFF for a raw-only build.
-option(INFEKT_JUCE "Build the JUCE VST3/CLAP/Standalone shell" ON)
+# JUCE plugin: VST3, CLAP and Standalone.  Set INFEKT_JUCE=OFF to build
+# only the engine/patch tests and the oracle (no plugin, no editor).
+option(INFEKT_JUCE "Build the JUCE VST3/CLAP/Standalone plugin" ON)
 option(INFEKT_CLAP "Build CLAP through clap-juce-extensions" ON)
 set(INFEKT_JUCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE"
     CACHE PATH "JUCE source directory (pinned submodule)")
@@ -156,106 +156,11 @@ add_library(infekt_patch STATIC
 target_include_directories(infekt_patch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(infekt_patch PUBLIC cxx_std_17)
 
-set(PLUGIN_SOURCES
-    src/plugin/entry.cpp
-    src/plugin/plugin.cpp
-    src/plugin/plugin.h
-    src/plugin/cids.h
-    src/plugin/version.h
-    src/plugin/init_patch.h
-    src/plugin/param_meta.h
-    src/host/engine_host.cpp
-    src/host/engine_host.h
-    src/host/resampler.h
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-
-if(UNIX AND NOT APPLE)
-    list(APPEND PLUGIN_SOURCES ${SDK_ROOT}/public.sdk/source/main/linuxmain.cpp)
-elseif(WIN32)
-    # The SDK adds this from smtg_target_make_plugin_package only when
-    # public_sdk_SOURCE_DIR is visible in the caller's scope; it is set inside
-    # the vst3sdk subdirectory, so add the Windows module entry explicitly
-    # (mirrors the Linux main above) to export InitDll/ExitDll.
-    list(APPEND PLUGIN_SOURCES ${SDK_ROOT}/public.sdk/source/main/dllmain.cpp)
-endif()
-
-smtg_add_vst3plugin(infekt-fm1
-    PACKAGE_NAME "InfeKt-FM1"
-    SOURCES_LIST ${PLUGIN_SOURCES}
-)
-
-# The VST3 SDK lays out the Windows bundle from CMAKE_CONFIGURATION_TYPES,
-# which is empty for a single-config Ninja build.  Put the raw VST3 DLL into
-# the bundle contents directly so the SDK's moduleinfo/validator post-build
-# steps find it.  (The JUCE VST3 target handles single-config itself.)
-if(WIN32 AND NOT CMAKE_CONFIGURATION_TYPES AND SMTG_CREATE_BUNDLE_FOR_WINDOWS AND TARGET infekt-fm1)
-    get_target_property(infekt_vst3_arch infekt-fm1 SMTG_WIN_ARCHITECTURE_NAME)
-    if(NOT infekt_vst3_arch)
-        set(infekt_vst3_arch "x86_64-win")
-    endif()
-    set_target_properties(infekt-fm1 PROPERTIES
-        LIBRARY_OUTPUT_DIRECTORY
-            "${CMAKE_BINARY_DIR}/VST3/$<CONFIG>/InfeKt-FM1.vst3/Contents/${infekt_vst3_arch}")
-endif()
-
-target_include_directories(infekt-fm1 PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
-)
-
-target_compile_features(infekt-fm1 PRIVATE cxx_std_17)
-target_compile_definitions(infekt-fm1 PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt-fm1 PRIVATE sdk infekt_engine infekt_patch)
-
-# Keep the dynamic export table to the VST3 entry points; the engine and JUCE
-# symbols stay local to the module.
-if(UNIX AND NOT APPLE)
-    target_link_options(infekt-fm1 PRIVATE
-        "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/resources/vst3.map")
-endif()
-infekt_static_runtime(infekt-fm1)
-
 # The engine is C99; keep its floating point behaviour stable.  These flags
 # propagate to the code that links the engine.
 if(INFEKT_FP_PUBLIC_FLAGS)
     target_compile_options(infekt_engine PUBLIC ${INFEKT_FP_PUBLIC_FLAGS})
 endif()
-
-install(TARGETS infekt-fm1
-    LIBRARY DESTINATION lib/vst3
-    RUNTIME DESTINATION bin
-)
-
-add_executable(infekt_render_test
-    tests/render_plugin.cpp
-    src/plugin/plugin.cpp
-    src/host/engine_host.cpp
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-target_include_directories(infekt_render_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
-)
-target_compile_features(infekt_render_test PRIVATE cxx_std_17)
-target_compile_definitions(infekt_render_test PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt_render_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
 
 add_executable(infekt_render_cli
     tests/render_cli.cpp
@@ -276,72 +181,6 @@ target_compile_definitions(infekt_render_cli PRIVATE
     SY_UNI_CAP
 )
 target_link_libraries(infekt_render_cli PRIVATE infekt_engine)
-
-add_executable(infekt_state_test
-    tests/state_test.cpp
-    src/plugin/plugin.cpp
-    src/host/engine_host.cpp
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-target_include_directories(infekt_state_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
-)
-target_compile_features(infekt_state_test PRIVATE cxx_std_17)
-target_compile_definitions(infekt_state_test PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt_state_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
-
-add_executable(infekt_ab_plugin_test
-    tests/ab_plugin_test.cpp
-    src/plugin/plugin.cpp
-    src/host/engine_host.cpp
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-target_include_directories(infekt_ab_plugin_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
-)
-target_compile_features(infekt_ab_plugin_test PRIVATE cxx_std_17)
-target_compile_definitions(infekt_ab_plugin_test PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt_ab_plugin_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
-
-add_executable(infekt_midi_test
-    tests/midi_test.cpp
-    src/plugin/plugin.cpp
-    src/host/engine_host.cpp
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-target_include_directories(infekt_midi_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
-)
-target_compile_features(infekt_midi_test PRIVATE cxx_std_17)
-target_compile_definitions(infekt_midi_test PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt_midi_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
 
 add_executable(infekt_patch_test tests/patch_test.cpp)
 target_link_libraries(infekt_patch_test PRIVATE infekt_patch)
@@ -531,49 +370,12 @@ target_compile_definitions(infekt_factory_render_test PRIVATE
 )
 target_link_libraries(infekt_factory_render_test PRIVATE infekt_patch infekt_engine)
 
-add_executable(infekt_state_extension_test
-    tests/state_extension_test.cpp
-    src/plugin/plugin.cpp
-    src/host/engine_host.cpp
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
+add_executable(infekt_state_extension_test tests/state_extension_test.cpp)
 target_include_directories(infekt_state_extension_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
 )
 target_compile_features(infekt_state_extension_test PRIVATE cxx_std_17)
-target_compile_definitions(infekt_state_extension_test PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt_state_extension_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
-
-add_executable(infekt_factory_plugin_test
-    tests/factory_plugin_test.cpp
-    src/plugin/plugin.cpp
-    src/host/engine_host.cpp
-    ${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-target_include_directories(infekt_factory_plugin_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/plugin
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/host
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${INFEKT_ENGINE_DIR}
-)
-target_compile_features(infekt_factory_plugin_test PRIVATE cxx_std_17)
-target_compile_definitions(infekt_factory_plugin_test PRIVATE
-    HYB_RV_BITS=32
-    SY_MAX_VOICES=128
-    SY_DELAY_FRAMES=32768
-    SY_UNI_CAP
-)
-target_link_libraries(infekt_factory_plugin_test PRIVATE sdk sdk_hosting infekt_engine infekt_patch)
+target_link_libraries(infekt_state_extension_test PRIVATE infekt_patch)
 
 # The 1.26 oracle comparison: one scenario renderer built against the plugin
 # engine (here) and against the read-only upstream sources (tests/oracle/

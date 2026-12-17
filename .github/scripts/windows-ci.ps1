@@ -50,12 +50,12 @@ Write-Host '== build'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host '== build deliverables'
-& cmake --build build --target infekt-fm1 infekt-fm1-juce_All infekt-fm1-juce_CLAP validator -j $jobs
+& cmake --build build --target infekt-fm1-juce_All infekt-fm1-juce_CLAP validator -j $jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $tests = @(
-    'render', 'state', 'state_extension', 'ab_plugin', 'midi', 'patch',
-    'factory_render', 'factory_plugin', 'voices', 'input', 'multi_instance',
+    'state_extension', 'patch',
+    'factory_render', 'voices', 'input', 'multi_instance',
     'concurrent_instance', 'host_path', 'allocation', 'events', 'resampler',
     'robustness'
 )
@@ -74,10 +74,6 @@ $validator = @(
     '.\build\bin\validator.exe'
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $validator) { throw 'validator.exe not found' }
-
-Write-Host '== validator (raw VST3)'
-& $validator '.\build\VST3\Release\InfeKt-FM1.vst3'
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host '== validator (JUCE VST3)'
 & $validator '.\build\infekt-fm1-juce_artefacts\Release\VST3\InfeKt-FM1.vst3'
@@ -161,10 +157,8 @@ function Assert-Exports([string] $label, $file, [string[]] $expected) {
 }
 
 if ((Get-Command llvm-readobj -ErrorAction SilentlyContinue) -or (Get-Command dumpbin -ErrorAction SilentlyContinue)) {
-    $rawVst3 = Find-PluginDll 'raw VST3' 'build\VST3\Release\InfeKt-FM1.vst3'
     $juceVst3 = Find-PluginDll 'JUCE VST3' 'build\infekt-fm1-juce_artefacts\Release\VST3\InfeKt-FM1.vst3'
     $clap = Find-PluginDll 'CLAP' 'build\infekt-fm1-juce_artefacts\Release\CLAP\InfeKt-FM1.clap'
-    Assert-Exports 'raw VST3' $rawVst3 @('GetPluginFactory', 'InitDll', 'ExitDll')
     Assert-Exports 'JUCE VST3' $juceVst3 @('GetPluginFactory', 'InitDll', 'ExitDll')
     Assert-Exports 'CLAP' $clap @('clap_entry')
 } else {
