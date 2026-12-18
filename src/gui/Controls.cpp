@@ -563,6 +563,24 @@ int SegmentedControl::selectedIndex() const
     return juce::jlimit(0, set.count - 1, value_);
 }
 
+int SegmentedControl::segmentAt(juce::Point<int> p) const
+{
+    const auto set = segmentSet(spec_.id);
+    if (set.count <= 0)
+        return -1;
+    const auto area = fieldArea();
+    if (!area.contains(p))
+        return -1;
+    if (set.grid) {
+        const int col = juce::jlimit(0, 1, (p.x - area.getX()) * 2 / juce::jmax(1, area.getWidth()));
+        const int row = juce::jlimit(0, 1, (p.y - area.getY()) * 2 / juce::jmax(1, area.getHeight()));
+        const int index = row * 2 + col;
+        return index < set.count ? index : -1;
+    }
+    return juce::jlimit(0, set.count - 1,
+                        (p.x - area.getX()) * set.count / juce::jmax(1, area.getWidth()));
+}
+
 void SegmentedControl::paint(juce::Graphics& g)
 {
     ParamControl::paint(g);
@@ -585,12 +603,13 @@ void SegmentedControl::paint(juce::Graphics& g)
             area.getHeight() / rows).reduced(1);
 
         const bool on = i == selected;
+        const bool hovered = i == hoverIndex_;
         if (isTactileSkin() && !on) {
-            g.setColour(LF::colour(hot_ ? palette().accent : palette().button));
+            g.setColour(LF::colour(palette().button));
             g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(hot_ ? palette().accent : palette().buttonLine));
+            g.setColour(LF::colour(hovered ? palette().accent : palette().buttonLine));
             g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-            g.setColour(LF::colour(hot_ ? palette().title : palette().label));
+            g.setColour(LF::colour(hovered ? palette().title : palette().label));
         } else if (on) {
             /* pressed / selected: the flat button style in every skin (no outer
              * wireframe or glow, accent fill and accent border) */
@@ -602,7 +621,7 @@ void SegmentedControl::paint(juce::Graphics& g)
         } else {
             g.setColour(LF::colour(palette().well));
             g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
+            g.setColour(LF::colour(hovered ? palette().knobRimHot : palette().wellLine));
             g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
             g.setColour(LF::colour(palette().label));
         }
@@ -611,27 +630,37 @@ void SegmentedControl::paint(juce::Graphics& g)
     }
 }
 
+void SegmentedControl::mouseEnter(const juce::MouseEvent& e)
+{
+    ParamControl::mouseEnter(e);
+    hoverIndex_ = segmentAt(e.getPosition());
+    repaint();
+}
+
+void SegmentedControl::mouseMove(const juce::MouseEvent& e)
+{
+    const int index = segmentAt(e.getPosition());
+    if (index != hoverIndex_) {
+        hoverIndex_ = index;
+        repaint();
+    }
+}
+
+void SegmentedControl::mouseExit(const juce::MouseEvent& e)
+{
+    ParamControl::mouseExit(e);
+    if (hoverIndex_ != -1) {
+        hoverIndex_ = -1;
+        repaint();
+    }
+}
+
 void SegmentedControl::mouseDown(const juce::MouseEvent& e)
 {
     if (!e.mods.isLeftButtonDown())
         return;
     const auto set = segmentSet(spec_.id);
-    if (set.count <= 0)
-        return;
-    const auto area = fieldArea();
-    const auto p = e.getPosition();
-    if (!area.contains(p))
-        return;
-
-    int index = -1;
-    if (set.grid) {
-        const int col = juce::jlimit(0, 1, (p.x - area.getX()) * 2 / juce::jmax(1, area.getWidth()));
-        const int row = juce::jlimit(0, 1, (p.y - area.getY()) * 2 / juce::jmax(1, area.getHeight()));
-        index = row * 2 + col;
-    } else {
-        index = juce::jlimit(0, set.count - 1,
-                             (p.x - area.getX()) * set.count / juce::jmax(1, area.getWidth()));
-    }
+    const int index = segmentAt(e.getPosition());
     if (index < 0 || index >= set.count)
         return;
     if (attachment_)

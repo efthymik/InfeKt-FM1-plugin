@@ -123,11 +123,17 @@ public:
     SegmentedControl(ControlContext& context, const ui::Control& spec);
 
     void paint(juce::Graphics&) override;
+    void mouseEnter(const juce::MouseEvent&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
     juce::Rectangle<int> fieldArea() const;
     int selectedIndex() const;
+    int segmentAt(juce::Point<int> position) const;
+
+    int hoverIndex_ = -1;
 };
 
 class ComboControl final : public ParamControl {
