@@ -585,24 +585,26 @@ void SegmentedControl::paint(juce::Graphics& g)
             area.getHeight() / rows).reduced(1);
 
         const bool on = i == selected;
-        if (isTactileSkin()) {
-            if (on) {
-                g.setColour(LF::colour(palette().accent).withAlpha(0.35f));
-                g.drawRoundedRectangle(cell.toFloat().expanded(1.0f), 3.0f, 3.0f);
-            }
-            g.setColour(LF::colour(on ? palette().accent : palette().button));
+        if (isTactileSkin() && !on) {
+            g.setColour(LF::colour(hot_ ? palette().accent : palette().button));
             g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(on ? palette().buttonLine
-                                      : hot_ ? palette().accent : palette().buttonLine));
+            g.setColour(LF::colour(hot_ ? palette().accent : palette().buttonLine));
             g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-            g.setColour(LF::colour(on ? palette().lcd : hot_ ? palette().title : palette().label));
+            g.setColour(LF::colour(hot_ ? palette().title : palette().label));
+        } else if (on) {
+            /* pressed / selected: the flat button style in every skin (no outer
+             * wireframe or glow, accent fill and accent border) */
+            g.setColour(LF::colour(palette().accent));
+            g.fillRoundedRectangle(cell.toFloat(), 2.0f);
+            g.setColour(LF::colour(palette().accent));
+            g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
+            g.setColour(LF::colour(palette().lcd));
         } else {
-            g.setColour(LF::colour(on ? palette().accent : palette().well));
+            g.setColour(LF::colour(palette().well));
             g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(on ? palette().accent
-                                      : hot_ ? palette().knobRimHot : palette().wellLine));
+            g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
             g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-            g.setColour(LF::colour(on ? palette().lcd : palette().label));
+            g.setColour(LF::colour(palette().label));
         }
         g.setFont(LF::font(fontHeight, LF::bold, 0.01f));
         g.drawText(set.options[i].text, cell, juce::Justification::centred, false);
