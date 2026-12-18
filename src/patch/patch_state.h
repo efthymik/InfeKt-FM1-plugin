@@ -19,13 +19,14 @@ inline constexpr uint32_t kPatchStateMagic = 0x49464D31u; // IFM1
 inline constexpr uint32_t kPatchStateVersion = 1u;
 
 /* reverb full, osc clean, filter smooth, max voices, resampling (ResamplerMode),
- * host BPM sync */
-inline constexpr std::size_t kPatchStateGlobals = 6;
+ * host BPM sync, output limiter */
+inline constexpr std::size_t kPatchStateGlobals = 7;
 /* the oldest layout still read: the first three globals */
 inline constexpr std::size_t kPatchStateMinGlobals = 3;
 /* a global an older state does not carry takes this value (a state saved
- * before resampling ran the engine at the host rate: it still does) */
-inline constexpr uint8_t kPatchStateLegacyGlobals[kPatchStateGlobals] = {0, 0, 0, 32, 0, 0};
+ * before resampling ran the engine at the host rate: it still does; the
+ * limiter default is off) */
+inline constexpr uint8_t kPatchStateLegacyGlobals[kPatchStateGlobals] = {0, 0, 0, 32, 0, 0, 0};
 
 struct PatchState {
     Patch patch;

@@ -59,6 +59,7 @@ void resetSettings()
         {"reverbFullDefault", true},
         {"oscCleanDefault", true},
         {"filterSmoothDefault", true},
+        {"limiterDefault", false},
     });
 }
 
@@ -181,7 +182,7 @@ void testFirstEditorOpenCreatesSettings()
               && defaults.colorway == "cobalt" && defaults.uiScale == "auto"
               && defaults.resamplerDefault == 3 && !defaults.showRawPatchBytes
               && defaults.reverbFullDefault && defaults.oscCleanDefault
-              && defaults.filterSmoothDefault,
+              && defaults.filterSmoothDefault && !defaults.limiterDefault,
           "first editor open writes the defaults");
 }
 
@@ -200,6 +201,7 @@ void testSettingsAndAppearance()
     check(missing.reverbFullDefault, "missing settings use full-rate reverb");
     check(missing.oscCleanDefault, "missing settings use clean oscillators");
     check(missing.filterSmoothDefault, "missing settings use smooth filter knobs");
+    check(!missing.limiterDefault, "missing settings keep the limiter off");
 
     check(infekt::gui::paths::ensureSettingsFile(), "first open creates settings.json");
     check(file.existsAsFile(), "settings.json exists after the first open");
@@ -213,6 +215,7 @@ void testSettingsAndAppearance()
     check(jsonBool(created, "reverbFullDefault", false), "created full-rate reverb default");
     check(jsonBool(created, "oscCleanDefault", false), "created clean oscillator default");
     check(jsonBool(created, "filterSmoothDefault", false), "created smooth filter default");
+    check(!jsonBool(created, "limiterDefault", true), "created limiter default is off");
 
     file.replaceWithText(
         "{\"uiScale\":\"125\",\"gui\":\"flat\",\"chrome\":\"hairlines\","
@@ -233,7 +236,8 @@ void testSettingsAndAppearance()
         "{\"uiScale\":\"huge\",\"gui\":\"bogus\",\"chrome\":\"bogus\","
         "\"colorway\":\"nope\",\"showRawPatchBytes\":\"yes\","
         "\"resamplerDefault\":9,\"reverbFullDefault\":\"yes\","
-        "\"oscCleanDefault\":0,\"filterSmoothDefault\":null}");
+        "\"oscCleanDefault\":0,\"filterSmoothDefault\":null,"
+        "\"limiterDefault\":\"yes\"}");
     const auto invalid = infekt::gui::paths::loadAppSettings();
     check(invalid.uiScale == "auto", "invalid uiScale falls back");
     check(invalid.gui == "tactile", "invalid gui falls back");
@@ -244,6 +248,7 @@ void testSettingsAndAppearance()
     check(invalid.reverbFullDefault, "invalid reverb full default falls back");
     check(invalid.oscCleanDefault, "invalid osc clean default falls back");
     check(invalid.filterSmoothDefault, "invalid filter smooth default falls back");
+    check(!invalid.limiterDefault, "invalid limiter default falls back");
     check(file.existsAsFile(), "invalid settings are not overwritten by a read");
 
     const auto invalidText = file.loadFileAsString();
@@ -276,6 +281,8 @@ void testSettingsAndAppearance()
           "settings migration adds clean oscillator default");
     check(jsonBool(migrated, "filterSmoothDefault", false),
           "settings migration adds smooth filter default");
+    check(!jsonBool(migrated, "limiterDefault", true),
+          "settings migration adds limiter default off");
 
     file.replaceWithText("{\"gui\":\"flat\",\"colorway\":\"virus-red\"}");
     check(infekt::gui::paths::ensureSettingsFile(),
@@ -303,7 +310,7 @@ void testSettingsAndAppearance()
               && corruptLoaded.colorway == "cobalt"
               && corruptLoaded.resamplerDefault == 3
               && corruptLoaded.reverbFullDefault && corruptLoaded.oscCleanDefault
-              && corruptLoaded.filterSmoothDefault,
+              && corruptLoaded.filterSmoothDefault && !corruptLoaded.limiterDefault,
           "corrupt settings fall back to defaults in memory");
     file.deleteFile();
 
@@ -387,6 +394,28 @@ void testResamplingDefaultsAndState()
     }
     resetSettings();
 
+    {
+        infekt::InfektJuceProcessor probe;
+        auto* p = probe.parameters().getParameter("limiter");
+        check(p != nullptr, "limiter parameter exists");
+        check(dynamic_cast<juce::AudioParameterBool*>(p) != nullptr,
+              "limiter is a boolean parameter");
+        check(p != nullptr && p->isAutomatable(), "limiter parameter is automatable");
+    }
+    infekt::gui::paths::writeSettings({{"limiterDefault", true}});
+    {
+        infekt::InfektJuceProcessor seeded;
+        check(seeded.parameters().getRawParameterValue("limiter")->load() >= 0.5f,
+              "new processor seeds Limiter on from settings");
+    }
+    infekt::gui::paths::writeSettings({{"limiterDefault", false}});
+    {
+        infekt::InfektJuceProcessor seeded;
+        check(seeded.parameters().getRawParameterValue("limiter")->load() < 0.5f,
+              "new processor seeds Limiter off from settings");
+    }
+    resetSettings();
+
     juce::MemoryBlock offState;
     {
         infekt::InfektJuceProcessor source;
@@ -455,6 +484,8 @@ void testZoomAndDefaults()
             p->setValueNotifyingHost(0.0f);
         if (auto* p = processor.parameters().getParameter("filterSmooth"))
             p->setValueNotifyingHost(1.0f);
+        if (auto* p = processor.parameters().getParameter("limiter"))
+            p->setValueNotifyingHost(1.0f);
         if (auto* save = findButton(*editor, "SAVE DEFAULTS"))
             save->onClick();
         else
@@ -467,6 +498,7 @@ void testZoomAndDefaults()
     check(!saved.reverbFullDefault, "SAVE DEFAULTS writes Reverb Full default");
     check(!saved.oscCleanDefault, "SAVE DEFAULTS writes Osc Clean default");
     check(saved.filterSmoothDefault, "SAVE DEFAULTS writes Filter Smooth default");
+    check(saved.limiterDefault, "SAVE DEFAULTS writes Limiter default");
 
     {
         infekt::InfektJuceProcessor fresh;
@@ -476,6 +508,8 @@ void testZoomAndDefaults()
               "new instance starts from saved Osc Clean default");
         check(fresh.parameters().getRawParameterValue("filterSmooth")->load() >= 0.5f,
               "new instance starts from saved Filter Smooth default");
+        check(fresh.parameters().getRawParameterValue("limiter")->load() >= 0.5f,
+              "new instance starts from saved Limiter default");
         std::unique_ptr<juce::AudioProcessorEditor> editor(fresh.createEditor());
         check(editor->getWidth() == 1400 && editor->getHeight() == 775,
               "new instance starts from the saved zoom default");
@@ -885,11 +919,101 @@ void testLoudChordAndMeters()
           "bypass clears the output meter");
 }
 
+void testLimiterThroughProcessor()
+{
+    constexpr double ceiling = 0.9660508789898133;   /* 10^(-0.3/20) */
+    infekt::InfektJuceProcessor processor;
+    if (auto* limiter = processor.parameters().getParameter("limiter"))
+        limiter->setValueNotifyingHost(1.0f);
+    else
+        check(false, "limiter parameter found for processor test");
+    processor.prepareToPlay(44100.0, 128);
+    check(processor.loadPatch(loudPatch(), infekt::InfektJuceProcessor::kSourceUser, -1),
+          "loud chord patch loads for limiter test");
+    check(processor.parameters().getRawParameterValue("limiter")->load() >= 0.5f,
+          "loading a patch leaves the limiter on");
+
+    juce::AudioBuffer<float> buffer(2, 128);
+    juce::MidiBuffer midi;
+    for (int note : {36, 48, 55, 60, 64})
+        midi.addEvent(juce::MidiMessage::noteOn(1, note, 1.0f), 0);
+
+    float overall = 0.0f;
+    bool meterOk = true;
+    bool finite = true;
+    bool overCeiling = false;
+    for (int block = 0; block < 64; ++block) {
+        buffer.clear();
+        processor.processBlock(buffer, midi);
+        midi.clear();
+        float peakL = 0.0f, peakR = 0.0f;
+        for (int i = 0; i < buffer.getNumSamples(); ++i) {
+            const float l = buffer.getSample(0, i);
+            const float r = buffer.getSample(1, i);
+            if (!std::isfinite(l) || !std::isfinite(r))
+                finite = false;
+            peakL = juce::jmax(peakL, std::fabs(l));
+            peakR = juce::jmax(peakR, std::fabs(r));
+        }
+        overall = juce::jmax(overall, juce::jmax(peakL, peakR));
+        if (peakL > ceiling || peakR > ceiling)
+            overCeiling = true;
+        const auto meter = processor.outputMeter();
+        if (meter.peakL != peakL || meter.peakR != peakR)
+            meterOk = false;
+    }
+    check(overall > 0.5f && !overCeiling && finite && meterOk,
+          "processor limiter bounds a loud chord and meters the post-limiter peak");
+    const auto meter = processor.outputMeter();
+    check(!meter.clipL && !meter.clipR && meter.holdL <= ceiling && meter.holdR <= ceiling,
+          "limiter keeps the meter below 0 dBFS");
+
+    /* Disabling it returns to the unclipped path. */
+    if (auto* limiter = processor.parameters().getParameter("limiter"))
+        limiter->setValueNotifyingHost(0.0f);
+    processor.prepareToPlay(44100.0, 128);
+    check(processor.loadPatch(loudPatch(), infekt::InfektJuceProcessor::kSourceUser, -1),
+          "loud chord patch reloads with limiter off");
+    check(processor.parameters().getRawParameterValue("limiter")->load() < 0.5f,
+          "loading a patch leaves the limiter off");
+    midi.clear();
+    for (int note : {36, 48, 55, 60, 64})
+        midi.addEvent(juce::MidiMessage::noteOn(1, note, 1.0f), 0);
+    float unclipped = 0.0f;
+    for (int block = 0; block < 64; ++block) {
+        buffer.clear();
+        processor.processBlock(buffer, midi);
+        midi.clear();
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            unclipped = juce::jmax(unclipped,
+                                   juce::jmax(std::fabs(buffer.getSample(0, i)),
+                                              std::fabs(buffer.getSample(1, i))));
+    }
+    check(unclipped > 1.0f, "limiter off remains the unclipped path");
+}
+
 void testSyxRoundTrip()
 {
     using namespace infekt;
     InfektJuceProcessor processor;
     processor.prepareToPlay(44100.0, 128);
+
+    auto currentSyx = [&processor]() {
+        Patch current;
+        processor.getCurrentPatch(current);
+        ParsedPatch parsed;
+        parsed.patch = current;
+        parsed.bank = 1;
+        parsed.program = 0;
+        parsed.checksumOk = true;
+        parsed.source = "test";
+        return PatchFile::writeSingle(parsed, true);
+    };
+    const auto syxOff = currentSyx();
+    if (auto* limiter = processor.parameters().getParameter("limiter"))
+        limiter->setValueNotifyingHost(1.0f);
+    const auto syxOn = currentSyx();
+    check(syxOn == syxOff, "limiter never enters the .syx patch bytes");
 
     /* A001 has a non-default extension frame; A006 and B001 carry opaque
      * byte 7 values (80 and 0). */
@@ -959,7 +1083,14 @@ void testSyxRoundTrip()
         const auto reread = PatchFile::parse(bytes.data(), bytes.size(), "export");
         check(reread.patches.size() == 1 && reread.patches[0].patch == b001,
               "B001 syx round-trip keeps all fields");
+        check(processor.parameters().getRawParameterValue("limiter")->load() >= 0.5f,
+              "loading factory patches leaves the limiter on");
     }
+    check(processor.loadInitPatch(), "init patch loads for limiter regression");
+    check(processor.parameters().getRawParameterValue("limiter")->load() >= 0.5f,
+          "loading the init patch leaves the limiter on");
+    if (auto* limiter = processor.parameters().getParameter("limiter"))
+        limiter->setValueNotifyingHost(0.0f);
 }
 
 void testMeterComponents()
@@ -1089,6 +1220,7 @@ int main()
     testBankImport();
     testProcessorRobustness();
     testLoudChordAndMeters();
+    testLimiterThroughProcessor();
     testSyxRoundTrip();
     testMeterComponents();
     testRawGate();
@@ -1118,6 +1250,26 @@ int main()
               "delay p118 combo keeps the 0..7 shape list");
     }
 
+    {
+        bool limiterToggle = false;
+        for (const auto& control : infekt::gui::ui::kControls) {
+            if (juce::String(control.id) == "limiter"
+                && control.type == infekt::gui::ui::Ctl::toggle)
+                limiterToggle = true;
+        }
+        check(limiterToggle, "ENGINE layout has the LIMITER toggle");
+        check(infekt::gui::formatValue("limiter", 0, false) == "OFF"
+                  && infekt::gui::formatValue("limiter", 1, false) == "ON",
+              "LIMITER formats as OFF / ON");
+        bool rawPage60 = false;
+        for (const auto& section : infekt::gui::ui::kSections) {
+            if (juce::String(section.title) == "RAW PATCH BYTES"
+                && section.itemCount == 60)
+                rawPage60 = true;
+        }
+        check(rawPage60, "RAW BYTES page still has the 60 unnamed bytes");
+    }
+
     infekt::InfektJuceProcessor processor;
     processor.prepareToPlay(44100.0, 128);
 
@@ -1136,6 +1288,7 @@ int main()
     reference.setReverbFull(processor.parameters().getRawParameterValue("reverbFull")->load() > 0.5f);
     reference.setOscClean(processor.parameters().getRawParameterValue("oscClean")->load() > 0.5f);
     reference.setFilterSmooth(processor.parameters().getRawParameterValue("filterSmooth")->load() > 0.5f);
+    reference.setLimiter(processor.parameters().getRawParameterValue("limiter")->load() > 0.5f);
     reference.prepare(44100.0);
     reference.setPatch(a001.bytes.data());
     reference.setShimmer(a001.shim.data(), a001.wGlide);
@@ -1175,9 +1328,13 @@ int main()
         smooth->setValueNotifyingHost(1.0f);
     if (auto* hostBpm = processor.parameters().getParameter("hostBpm"))
         hostBpm->setValueNotifyingHost(1.0f);
+    if (auto* limiter = processor.parameters().getParameter("limiter"))
+        limiter->setValueNotifyingHost(1.0f);
 
     juce::MemoryBlock state;
     processor.getStateInformation(state);
+    check(state.getSize() == infekt::PatchStateCodec::size(),
+          "JUCE state has the current PatchState size");
     infekt::InfektJuceProcessor restored;
     restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
     infekt::Patch restoredPatch;
@@ -1191,6 +1348,41 @@ int main()
           "JUCE state did not restore Filter Smooth");
     check(restored.parameters().getRawParameterValue("hostBpm")->load() >= 0.5f,
           "JUCE state did not restore Host BPM Sync");
+    check(restored.parameters().getRawParameterValue("limiter")->load() >= 0.5f,
+          "JUCE state did not restore Limiter");
+
+    /* An old six-global project state (before the limiter) loads with it off. */
+    {
+        constexpr std::size_t globalsOffset = 4 + 4 + 256 + 8 + 12 + 1;
+        juce::MemoryBlock legacy(state.getData(), state.getSize());
+        legacy.removeSection(globalsOffset + 6, 1);
+        infekt::InfektJuceProcessor oldRestored;
+        oldRestored.setStateInformation(legacy.getData(),
+                                        static_cast<int>(legacy.getSize()));
+        check(oldRestored.parameters().getRawParameterValue("limiter")->load() < 0.5f,
+              "old project state loads with the limiter off");
+        check(oldRestored.parameters().getRawParameterValue("hostBpm")->load() >= 0.5f,
+              "old project state keeps its Host BPM setting");
+    }
+
+    /* The off state round-trips too. */
+    {
+        infekt::InfektJuceProcessor offSource;
+        offSource.prepareToPlay(44100.0, 128);
+        if (auto* limiter = offSource.parameters().getParameter("limiter"))
+            limiter->setValueNotifyingHost(0.0f);
+        juce::MemoryBlock offState;
+        offSource.getStateInformation(offState);
+        infekt::InfektJuceProcessor offRestored;
+        offRestored.setStateInformation(offState.getData(),
+                                        static_cast<int>(offState.getSize()));
+        check(offRestored.parameters().getRawParameterValue("limiter")->load() < 0.5f,
+              "project state round-trips limiter off");
+    }
+
+    /* Loading a project never changes the saved limiter default. */
+    check(!infekt::gui::paths::loadAppSettings().limiterDefault,
+          "restoring a project leaves limiterDefault unchanged");
 
     infekt::InfektJuceProcessor second;
     second.prepareToPlay(44100.0, 128);

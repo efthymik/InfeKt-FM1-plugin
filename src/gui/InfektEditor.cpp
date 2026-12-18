@@ -589,7 +589,8 @@ private:
     {
         return juce::String("REV FULL ") + (boolParam("reverbFull") ? "ON" : "OFF")
              + "   OSC CLEAN " + (boolParam("oscClean") ? "ON" : "OFF")
-             + "   FLT SMOOTH " + (boolParam("filterSmooth") ? "ON" : "OFF");
+             + "   FLT SMOOTH " + (boolParam("filterSmooth") ? "ON" : "OFF")
+             + "   LIMITER " + (boolParam("limiter") ? "ON" : "OFF");
     }
 
     void saveDefaults()
@@ -601,6 +602,7 @@ private:
             {"reverbFullDefault", boolParam("reverbFull")},
             {"oscCleanDefault", boolParam("oscClean")},
             {"filterSmoothDefault", boolParam("filterSmooth")},
+            {"limiterDefault", boolParam("limiter")},
         });
         if (defaultsSection_)
             defaultsSection_->refresh();

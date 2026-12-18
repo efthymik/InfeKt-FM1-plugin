@@ -199,6 +199,241 @@ bool partVolumeDecoupled()
     return ok;
 }
 
+constexpr double kLimiterCeiling = 0.9660508789898133;   /* 10^(-0.3/20) */
+
+void startLoudChord(EngineHost& host)
+{
+    uint8_t patch[256];
+    makeLoudPatch(patch);
+    host.setPatch(patch);
+    for (int note : kChordNotes)
+        host.midi(0x90, static_cast<uint8_t>(note), 127);
+}
+
+bool loudChordLimitedAndMetered()
+{
+    EngineHost host;
+    host.setLimiter(true);
+    host.prepare(44100.0);
+    startLoudChord(host);
+
+    float l[kBlock], r[kBlock];
+    float overall = 0.0f;
+    bool meterOk = true;
+    bool finite = true;
+    bool aboveCeiling = false;
+    bool clip = false;
+    for (int b = 0; b < 96; ++b) {
+        host.process(nullptr, nullptr, l, r, kBlock, nullptr, 0);
+        float peakL = 0.0f, peakR = 0.0f;
+        const float blockPeak = peakOf(l, r, kBlock, peakL, peakR);
+        overall = std::fmax(overall, blockPeak);
+        for (int i = 0; i < kBlock; ++i) {
+            if (!std::isfinite(l[i]) || !std::isfinite(r[i]))
+                finite = false;
+        }
+        if (peakL > kLimiterCeiling || peakR > kLimiterCeiling)
+            aboveCeiling = true;
+        const auto m = host.meter();
+        if (m.peakL != peakL || m.peakR != peakR)
+            meterOk = false;
+        if (m.clipL || m.clipR || m.holdL > kLimiterCeiling
+            || m.holdR > kLimiterCeiling)
+            clip = true;
+    }
+    std::printf("limited chord peak %.3f (ceiling %.3f, meter %s)\n",
+                overall, kLimiterCeiling, meterOk ? "ok" : "bad");
+    return overall > 0.5f && !aboveCeiling && meterOk && finite && !clip;
+}
+
+bool hostRateLimitedIncludesResamplerOvershoot()
+{
+    EngineHost host;
+    host.setResampling(infekt::kResamplerHigh);
+    host.setLimiter(true);
+    host.prepare(48000.0);
+    startLoudChord(host);
+
+    float l[kBlock], r[kBlock];
+    float overall = 0.0f;
+    bool meterOk = true;
+    bool finite = true;
+    bool aboveCeiling = false;
+    for (int b = 0; b < 128; ++b) {
+        host.process(nullptr, nullptr, l, r, kBlock, nullptr, 0);
+        float peakL = 0.0f, peakR = 0.0f;
+        const float blockPeak = peakOf(l, r, kBlock, peakL, peakR);
+        overall = std::fmax(overall, blockPeak);
+        for (int i = 0; i < kBlock; ++i) {
+            if (!std::isfinite(l[i]) || !std::isfinite(r[i]))
+                finite = false;
+        }
+        if (peakL > kLimiterCeiling || peakR > kLimiterCeiling)
+            aboveCeiling = true;
+        const auto m = host.meter();
+        if (m.peakL != peakL || m.peakR != peakR)
+            meterOk = false;
+    }
+    std::printf("48 kHz limited peak %.3f (meter %s)\n",
+                overall, meterOk ? "ok" : "bad");
+    return overall > 0.5f && !aboveCeiling && meterOk && finite;
+}
+
+std::vector<float> renderWithCalls(double rate, int frames, int callSize, bool limiter)
+{
+    EngineHost host;
+    host.setResampling(infekt::kResamplerHigh);
+    host.setLimiter(limiter);
+    host.prepare(rate);
+    startLoudChord(host);
+
+    std::vector<float> outL(static_cast<std::size_t>(frames));
+    std::vector<float> outR(static_cast<std::size_t>(frames));
+    int pos = 0;
+    while (pos < frames) {
+        const int n = std::min(callSize, frames - pos);
+        host.process(nullptr, nullptr, outL.data() + pos, outR.data() + pos, n, nullptr, 0);
+        pos += n;
+    }
+    outL.insert(outL.end(), outR.begin(), outR.end());
+    return outL;
+}
+
+bool limiterCallSizeIndependent()
+{
+    constexpr int kFrames = 128 * 37;
+    bool ok = true;
+    for (double rate : {44100.0, 48000.0}) {
+        const auto a = renderWithCalls(rate, kFrames, 128, true);
+        const auto b = renderWithCalls(rate, kFrames, 37, true);
+        const bool same = a.size() == b.size()
+            && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+        if (!same)
+            ok = false;
+        std::printf("%.0f Hz limiter call-size independence: %s\n",
+                    rate, same ? "ok" : "bad");
+    }
+    return ok;
+}
+
+bool limiterStereoLinked()
+{
+    constexpr int kBlocks = 32;
+    constexpr int kFrames = kBlocks * kBlock;
+    EngineHost dry, wet;
+    dry.setLimiter(false);
+    dry.prepare(44100.0);
+    wet.setLimiter(true);
+    wet.prepare(44100.0);
+    startLoudChord(dry);
+    startLoudChord(wet);
+
+    std::vector<float> dryL(static_cast<std::size_t>(kFrames));
+    std::vector<float> dryR(static_cast<std::size_t>(kFrames));
+    std::vector<float> wetL(static_cast<std::size_t>(kFrames));
+    std::vector<float> wetR(static_cast<std::size_t>(kFrames));
+    for (int b = 0; b < kBlocks; ++b) {
+        dry.process(nullptr, nullptr, dryL.data() + b * kBlock, dryR.data() + b * kBlock,
+                    kBlock, nullptr, 0);
+        wet.process(nullptr, nullptr, wetL.data() + b * kBlock, wetR.data() + b * kBlock,
+                    kBlock, nullptr, 0);
+    }
+
+    bool ok = true;
+    bool bothChannels = false;
+    bool limited = false;
+    double worst = 0.0;
+    for (int i = 0; i < kFrames; ++i) {
+        const float dl = dryL[static_cast<std::size_t>(i)];
+        const float dr = dryR[static_cast<std::size_t>(i)];
+        const float wl = wetL[static_cast<std::size_t>(i)];
+        const float wr = wetR[static_cast<std::size_t>(i)];
+        if (std::fabs(dl) > 1.0f || std::fabs(dr) > 1.0f)
+            limited = true;
+        if (std::fabs(dl) < 1.0e-3f || std::fabs(dr) < 1.0e-3f)
+            continue;
+        bothChannels = true;
+        const double gainL = std::fabs(static_cast<double>(wl) / dl);
+        const double gainR = std::fabs(static_cast<double>(wr) / dr);
+        const double diff = std::fabs(gainL - gainR);
+        worst = std::fmax(worst, diff);
+        if (diff > 1.0e-4 || gainL > 1.00001 || gainR > 1.00001)
+            ok = false;
+    }
+    if (!bothChannels || !limited)
+        ok = false;
+    std::printf("limiter stereo link worst gain diff %.2g\n", worst);
+    return ok;
+}
+
+bool limiterToggleTransition()
+{
+    constexpr int kBlocks = 96;
+    constexpr int kFrames = kBlocks * kBlock;
+    EngineHost baseline, toggled;
+    baseline.setLimiter(false);
+    baseline.prepare(44100.0);
+    toggled.setLimiter(false);
+    toggled.prepare(44100.0);
+    startLoudChord(baseline);
+    startLoudChord(toggled);
+
+    std::vector<float> baseL(static_cast<std::size_t>(kFrames));
+    std::vector<float> baseR(static_cast<std::size_t>(kFrames));
+    std::vector<float> outL(static_cast<std::size_t>(kFrames));
+    std::vector<float> outR(static_cast<std::size_t>(kFrames));
+
+    bool preExact = true;
+    bool finite = true;
+    bool bounded = true;
+    bool postExact = true;
+    float baselinePeak = 0.0f;
+    for (int b = 0; b < kBlocks; ++b) {
+        if (b == 32)
+            toggled.setLimiter(true);
+        if (b == 64)
+            toggled.setLimiter(false);
+        baseline.process(nullptr, nullptr, baseL.data() + b * kBlock,
+                         baseR.data() + b * kBlock, kBlock, nullptr, 0);
+        toggled.process(nullptr, nullptr, outL.data() + b * kBlock,
+                        outR.data() + b * kBlock, kBlock, nullptr, 0);
+        for (int i = 0; i < kBlock; ++i) {
+            const int idx = b * kBlock + i;
+            baselinePeak = std::fmax(baselinePeak,
+                std::fmax(std::fabs(baseL[static_cast<std::size_t>(idx)]),
+                          std::fabs(baseR[static_cast<std::size_t>(idx)])));
+            if (!std::isfinite(outL[static_cast<std::size_t>(idx)])
+                || !std::isfinite(outR[static_cast<std::size_t>(idx)]))
+                finite = false;
+            if (b < 32
+                && (outL[static_cast<std::size_t>(idx)] != baseL[static_cast<std::size_t>(idx)]
+                    || outR[static_cast<std::size_t>(idx)] != baseR[static_cast<std::size_t>(idx)]))
+                preExact = false;
+        }
+    }
+    for (int i = 0; i < kFrames; ++i) {
+        if (std::fabs(outL[static_cast<std::size_t>(i)]) > baselinePeak + 1.0e-5f
+            || std::fabs(outR[static_cast<std::size_t>(i)]) > baselinePeak + 1.0e-5f)
+            bounded = false;
+    }
+    /* After the 5 ms crossfade back to off, the path is exact again. */
+    for (int b = 66; b < kBlocks; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            const int idx = b * kBlock + i;
+            if (outL[static_cast<std::size_t>(idx)] != baseL[static_cast<std::size_t>(idx)]
+                || outR[static_cast<std::size_t>(idx)] != baseR[static_cast<std::size_t>(idx)]) {
+                if (postExact)
+                    std::printf("toggle post-off difference at block %d frame %d\n", b, i);
+                postExact = false;
+            }
+        }
+    }
+    const bool ok = preExact && finite && bounded && postExact && baselinePeak > 1.0f;
+    std::printf("limiter toggle: pre %d finite %d bounded %d post %d dry peak %.3f\n",
+                preExact, finite, bounded, postExact, baselinePeak);
+    return ok;
+}
+
 } // namespace
 
 int main()
@@ -261,6 +496,11 @@ int main()
     ok &= loudChordUnclippedAndMetered();
     ok &= hostRateMeterIncludesResamplerOvershoot();
     ok &= partVolumeDecoupled();
+    ok &= loudChordLimitedAndMetered();
+    ok &= hostRateLimitedIncludesResamplerOvershoot();
+    ok &= limiterCallSizeIndependent();
+    ok &= limiterStereoLinked();
+    ok &= limiterToggleTransition();
     std::printf(ok ? "ok\n" : "mismatch\n");
     return ok ? 0 : 1;
 }

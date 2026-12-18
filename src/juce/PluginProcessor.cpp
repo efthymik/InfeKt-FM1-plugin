@@ -146,6 +146,8 @@ InfektJuceProcessor::createLayout()
         ParameterID{"oscClean", 1}, "Osc Clean", settings.oscCleanDefault));
     layout.add(std::make_unique<AudioParameterBool>(
         ParameterID{"filterSmooth", 1}, "Filter Smooth", settings.filterSmoothDefault));
+    layout.add(std::make_unique<AudioParameterBool>(
+        ParameterID{"limiter", 1}, "Limiter", settings.limiterDefault));
     layout.add(std::make_unique<AudioParameterInt>(
         ParameterID{"maxVoices", 1}, "Max Voices", 1, 128, 32));
     layout.add(std::make_unique<AudioParameterChoice>(
@@ -172,6 +174,7 @@ InfektJuceProcessor::InfektJuceProcessor()
     host_.setReverbFull(getBoolParameter("reverbFull"));
     host_.setOscClean(getBoolParameter("oscClean"));
     host_.setFilterSmooth(getBoolParameter("filterSmooth"));
+    host_.setLimiter(getBoolParameter("limiter"));
     setLatencySamples(host_.latencyFrames());
 
     for (int i = 0; i < 8; ++i)
@@ -190,6 +193,7 @@ InfektJuceProcessor::InfektJuceProcessor()
     apvts_.addParameterListener("reverbFull", this);
     apvts_.addParameterListener("oscClean", this);
     apvts_.addParameterListener("filterSmooth", this);
+    apvts_.addParameterListener("limiter", this);
     apvts_.addParameterListener("maxVoices", this);
     apvts_.addParameterListener("resampler", this);
     apvts_.addParameterListener("hostBpm", this);
@@ -229,6 +233,7 @@ void InfektJuceProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock
     host_.setReverbFull(getBoolParameter("reverbFull"));
     host_.setOscClean(getBoolParameter("oscClean"));
     host_.setFilterSmooth(getBoolParameter("filterSmooth"));
+    host_.setLimiter(getBoolParameter("limiter"));
     host_.prepare(sampleRate);
     setLatencySamples(host_.latencyFrames());
 }
@@ -363,6 +368,8 @@ void InfektJuceProcessor::parameterChanged(const juce::String& parameterID,
         host_.setOscClean(newValue > 0.5f);
     } else if (parameterID == "filterSmooth") {
         host_.setFilterSmooth(newValue > 0.5f);
+    } else if (parameterID == "limiter") {
+        host_.setLimiter(newValue > 0.5f);
     } else if (parameterID == "maxVoices") {
         host_.setMaxVoices(maxVoicesValue());
     } else if (parameterID == "resampler") {
@@ -540,7 +547,8 @@ void InfektJuceProcessor::getStateInformation(juce::MemoryBlock& destData)
         static_cast<uint8_t>(getBoolParameter("filterSmooth") ? 1 : 0),
         static_cast<uint8_t>(maxVoicesValue()),
         static_cast<uint8_t>(resamplingValue()),
-        static_cast<uint8_t>(getBoolParameter("hostBpm") ? 1 : 0)
+        static_cast<uint8_t>(getBoolParameter("hostBpm") ? 1 : 0),
+        static_cast<uint8_t>(getBoolParameter("limiter") ? 1 : 0)
     };
     state.bypass = static_cast<uint8_t>(getBoolParameter("bypass") ? 1 : 0);
     state.sourceBank = sourceBank_;
@@ -571,6 +579,7 @@ void InfektJuceProcessor::setStateInformation(const void* data, int sizeInBytes)
     host_.setResampling(rs);
     setLatencySamples(EngineHost::latencyFor(host_.hostRate(), rs));
     setBoolParameter("hostBpm", state.globals[5] != 0);
+    setBoolParameter("limiter", state.globals[6] != 0);
     setBoolParameter("bypass", state.bypass != 0);
 }
 

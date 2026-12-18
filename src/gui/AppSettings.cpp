@@ -140,6 +140,7 @@ void setDefaults(juce::DynamicObject& object)
     object.setProperty("reverbFullDefault", defaults.reverbFullDefault);
     object.setProperty("oscCleanDefault", defaults.oscCleanDefault);
     object.setProperty("filterSmoothDefault", defaults.filterSmoothDefault);
+    object.setProperty("limiterDefault", defaults.limiterDefault);
 }
 
 } // namespace
@@ -199,6 +200,7 @@ AppSettings loadAppSettings()
     settings.reverbFullDefault = validBool(object->getProperty("reverbFullDefault"), true);
     settings.oscCleanDefault = validBool(object->getProperty("oscCleanDefault"), true);
     settings.filterSmoothDefault = validBool(object->getProperty("filterSmoothDefault"), true);
+    settings.limiterDefault = validBool(object->getProperty("limiterDefault"), false);
     return settings;
 }
 
@@ -229,6 +231,7 @@ bool saveAppSettings(const AppSettings& settings)
         {"reverbFullDefault", settings.reverbFullDefault},
         {"oscCleanDefault", settings.oscCleanDefault},
         {"filterSmoothDefault", settings.filterSmoothDefault},
+        {"limiterDefault", settings.limiterDefault},
     });
 }
 
@@ -260,6 +263,7 @@ bool ensureSettingsFile()
     addIfMissing("reverbFullDefault", defaults.reverbFullDefault);
     addIfMissing("oscCleanDefault", defaults.oscCleanDefault);
     addIfMissing("filterSmoothDefault", defaults.filterSmoothDefault);
+    addIfMissing("limiterDefault", defaults.limiterDefault);
     return changed ? writeObject(*object) : true;
 }
 

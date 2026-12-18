@@ -18,6 +18,7 @@ struct AppSettings {
     bool reverbFullDefault = true;
     bool oscCleanDefault = true;
     bool filterSmoothDefault = true;
+    bool limiterDefault = false;
 };
 
 juce::File configDir();

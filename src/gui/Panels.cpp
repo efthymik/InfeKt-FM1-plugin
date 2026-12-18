@@ -543,7 +543,7 @@ void DefaultsSection::paintBody(juce::Graphics& g)
 
     g.setColour(palette().hint);
     g.setFont(LF::font(m::fHint, LF::medium, 0.03f));
-    g.drawText("SAVE DEFAULTS STORES ZOOM, RESAMPLING AND SOUND QUALITY FOR NEW INSTANCES.",
+    g.drawText("SAVE DEFAULTS STORES ZOOM, RESAMPLING, SOUND QUALITY AND LIMITER FOR NEW INSTANCES.",
                bx + 4, by + 86, layout::round(bw * 0.52) - 12, 15,
                juce::Justification::centredLeft, true);
 

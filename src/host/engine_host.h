@@ -85,6 +85,8 @@ public:
     void setReverbFull(bool full);
     void setOscClean(bool clean);
     void setFilterSmooth(bool smooth);
+    /* Zero-latency output limiter, after the resampler and before the meter. */
+    void setLimiter(bool enabled);
     void setMaxVoices(int voices);
     int maxVoices() const { return maxVoices_.load(std::memory_order_relaxed); }
 
@@ -127,6 +129,8 @@ private:
     void applyPendingParams();
     void applyPendingSwitches();
     void applyHostTempo();
+    void resetLimiterState();
+    void processLimiterSample(float& l, float& r);
     void updateMeter(float peakL, float peakR, int frames);
     void clearOutput(float* outL, float* outR, int frames) const;
 
@@ -147,11 +151,22 @@ private:
     std::atomic<bool> reverbFull_{false};
     std::atomic<bool> oscClean_{false};
     std::atomic<bool> filterSmooth_{false};
+    std::atomic<bool> limiter_{false};
     std::atomic<int> maxVoices_{32};
     bool lastReverbFull_ = false;
     bool lastOscClean_ = false;
     bool lastFilterSmooth_ = false;
     int lastMaxVoices_ = 32;
+
+    /* output limiter state (audio thread only; the switch itself is atomic) */
+    bool limiterTarget_ = false;
+    bool limiterHadSignal_ = false;
+    float limiterMix_ = 0.0f;
+    float limiterGain_ = 1.0f;
+    uint32_t limiterHold_ = 0;
+    uint32_t limiterHoldFrames_ = 66;
+    float limiterReleaseCoef_ = 0.0f;
+    float limiterFadeStep_ = 0.0f;
     std::atomic<double> hostTempo_{0.0};
     std::atomic<bool> hostTempoActive_{false};
     bool lastHostTempoActive_ = false;

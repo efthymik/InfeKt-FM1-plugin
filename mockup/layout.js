@@ -2621,6 +2621,17 @@ window.UI = {
             "w": 70,
             "span": 1,
             "ctx": ""
+           },
+           {
+            "id": "limiter",
+            "l": "LIMITER",
+            "t": "toggle",
+            "t2": "toggle",
+            "n": "LIMITER",
+            "alt": "",
+            "w": 70,
+            "span": 1,
+            "ctx": ""
            }
           ]
          ],

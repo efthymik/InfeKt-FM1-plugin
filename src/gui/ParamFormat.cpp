@@ -53,7 +53,7 @@ int uiMaximum(int byte, bool reverb)
 bool isToggleId(const juce::String& id)
 {
     return id == "reverbFull" || id == "oscClean" || id == "filterSmooth"
-        || id == "hostBpm" || id == "bypass";
+        || id == "limiter" || id == "hostBpm" || id == "bypass";
 }
 
 } // namespace

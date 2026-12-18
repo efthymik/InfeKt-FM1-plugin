@@ -36,7 +36,7 @@ const state = {};
 for (let b = 0; b < 256; b++) state[pid(b)] = D.init[b];
 [0, 0, 100, 64, 0, 0, 0, 57].forEach((v, i) => (state["s" + i] = v));
 for (let i = 0; i < 12; i++) state["r" + i] = 0;
-Object.assign(state, { wglide: 5, maxVoices: 32, resampler: 3, reverbFull: 0, oscClean: 0, filterSmooth: 0, hostBpm: 0, bypass: 0 });
+Object.assign(state, { wglide: 5, maxVoices: 32, resampler: 3, reverbFull: 0, oscClean: 0, filterSmooth: 0, limiter: 0, hostBpm: 0, bypass: 0 });
 const defaults = { ...state };
 let loaded = { ...state };
 let source = { bank: 2, slot: 0 };
@@ -118,7 +118,7 @@ function fmt(id, v) {
   if (id === "s6") return D.enums.SHTAIL[v] ?? "RAW " + v;
   if (id === "s0" || id === "s4" || id === "s5") return v === 0 ? "OFF" : String(v);
   if (id === "resampler") return RESAMPLING[v];
-  if (["reverbFull", "oscClean", "filterSmooth", "hostBpm", "bypass"].includes(id)) return v ? "ON" : "OFF";
+  if (["reverbFull", "oscClean", "filterSmooth", "limiter", "hostBpm", "bypass"].includes(id)) return v ? "ON" : "OFF";
   return String(v);
 }
 /* the combo's entries: [value, text]; a route byte adds the shimmer targets */
@@ -778,10 +778,10 @@ function defaultsPanel(body) {
   text("RESAMPLING", bx + 180, by + 46, 90, 18, { size: M.fInfo, color: T.hint, track: 0.06 });
   text("HIGH", bx + 274, by + 46, 80, 18, { size: M.fInfo, color: T.title });
   text("SOUND DEFAULTS", bx + 4, by + 67, 108, 16, { size: M.fHint, weight: 700, color: T.hint, track: 0.06 });
-  text("REV FULL ON   OSC CLEAN ON   FLT SMOOTH ON",
+  text("REV FULL ON   OSC CLEAN ON   FLT SMOOTH ON   LIMITER OFF",
        bx + 112, by + 67, Math.round(bw * 0.52) - 120, 16,
        { size: M.fHint, weight: 700, color: T.title, track: 0.03 });
-  text("SAVE DEFAULTS STORES ZOOM, RESAMPLING AND SOUND QUALITY FOR NEW INSTANCES.",
+  text("SAVE DEFAULTS STORES ZOOM, RESAMPLING, SOUND QUALITY AND LIMITER FOR NEW INSTANCES.",
        bx + 4, by + 86, Math.round(bw * 0.52) - 12, 15,
        { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
   const rx = bx + Math.round(bw * 0.52);

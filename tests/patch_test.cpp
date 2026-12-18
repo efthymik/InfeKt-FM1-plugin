@@ -55,6 +55,9 @@ int main()
     if (bytesA.empty() || bytesB.empty())
         return 1;
 
+    /* The LIMITER is a plugin global, never a patch byte or .syx field. */
+    check(infekt::kPatchBytes == 256, "patch byte map stays 256 bytes");
+
     infekt::FactoryBank factory;
     std::string error;
     check(factory.load(bytesA.data(), bytesA.size(),

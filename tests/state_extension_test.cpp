@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* PatchStateCodec: version 1 carries the patch extension and six engine
- * globals.  The layout is pre-stable: MAX VOICES and then RESAMPLING each
- * widened it by one byte, so a legacy three-global state decodes with MAX
- * VOICES 32 and a four-global one with resampling off, while anything shorter
- * is rejected. */
+/* PatchStateCodec: version 1 carries the patch extension and seven engine
+ * globals.  The layout is pre-stable: MAX VOICES, RESAMPLING, HOST BPM and the
+ * LIMITER each appended a byte, so a legacy three-global state decodes with
+ * MAX VOICES 32 and the later globals off, while anything shorter is
+ * rejected. */
 #include "patch/patch_state.h"
 #include "plugin/init_patch.h"
 
@@ -42,7 +42,7 @@ int main()
         state.patch.routes[static_cast<std::size_t>(i)] = routes[i];
     state.patch.wGlide = 9;
     state.patch.hasExtension = true;
-    state.globals = {1, 0, 1, 32, 2, 1};
+    state.globals = {1, 0, 1, 32, 2, 1, 1};
     state.bypass = 0;
     state.sourceBank = 0;
     state.sourceSlot = 7;
@@ -50,8 +50,8 @@ int main()
     const auto encoded = infekt::PatchStateCodec::encode(state);
     ok &= check(encoded.size() == infekt::PatchStateCodec::size(),
                 "encoded state has the expected size");
-    ok &= check(infekt::PatchStateCodec::size() == 294,
-                "state layout is 294 bytes");
+    ok &= check(infekt::PatchStateCodec::size() == 295,
+                "state layout is 295 bytes");
 
     infekt::PatchState decoded;
     ok &= check(infekt::PatchStateCodec::decode(encoded.data(), encoded.size(), decoded),
@@ -60,6 +60,7 @@ int main()
     ok &= check(decoded.patch.bytes[7] == 113, "raw byte 7 is preserved exactly");
     ok &= check(decoded.patch.bytes[117] == 69, "byte 117 is not clamped by the codec");
     ok &= check(decoded.globals == state.globals, "engine globals round-trip");
+    ok &= check(decoded.globals[6] == 1, "limiter global round-trips");
     ok &= check(decoded.bypass == 0, "bypass round-trips");
     ok &= check(decoded.sourceBank == 0 && decoded.sourceSlot == 7,
                 "source bank/slot round-trip");
@@ -75,31 +76,50 @@ int main()
                     "MAX VOICES 128 round-trips");
     }
 
-    /* Legacy four-global state (before RESAMPLING): MAX VOICES is kept and
-     * resampling / host-BPM get their legacy defaults. */
+    /* Legacy states: later globals are absent and take their defaults (the
+     * limiter is off). */
     {
         const std::size_t globalsOffset = 4 + 4 + 256 + 8 + 12 + 1;
         infekt::PatchState sourceState;
-        sourceState.globals = {1, 0, 1, 9, 3, 0};
-        auto fourBytes = infekt::PatchStateCodec::encode(sourceState);
+        sourceState.globals = {1, 0, 1, 9, 3, 0, 1};
+        sourceState.bypass = 1;
+        sourceState.sourceBank = 1;
+        sourceState.sourceSlot = 4;
+        const auto fullBytes = infekt::PatchStateCodec::encode(sourceState);
+
+        /* Six-global state (before the limiter). */
+        auto sixBytes = fullBytes;
+        sixBytes.erase(sixBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
+        infekt::PatchState sixDecoded;
+        ok &= check(infekt::PatchStateCodec::decode(sixBytes.data(), sixBytes.size(),
+                                                    sixDecoded)
+                        && sixDecoded.globals[0] == 1 && sixDecoded.globals[4] == 3
+                        && sixDecoded.globals[5] == 0 && sixDecoded.globals[6] == 0
+                        && sixDecoded.bypass == 1 && sixDecoded.sourceBank == 1
+                        && sixDecoded.sourceSlot == 4,
+                    "legacy six-global state decodes with limiter off");
+
+        /* Legacy four-global state (before RESAMPLING): MAX VOICES is kept and
+         * resampling / host-BPM / limiter get their legacy defaults. */
+        auto fourBytes = fullBytes;
         fourBytes.erase(fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 4),
-                        fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
+                        fourBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 7));
         infekt::PatchState fourDecoded;
         ok &= check(infekt::PatchStateCodec::decode(fourBytes.data(), fourBytes.size(),
                                                     fourDecoded)
                         && fourDecoded.globals[3] == 9 && fourDecoded.globals[4] == 0
-                        && fourDecoded.globals[5] == 0,
+                        && fourDecoded.globals[5] == 0 && fourDecoded.globals[6] == 0,
                     "legacy four-global state decodes");
 
-        auto threeBytes = infekt::PatchStateCodec::encode(sourceState);
+        auto threeBytes = fullBytes;
         threeBytes.erase(threeBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 3),
-                         threeBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 6));
+                         threeBytes.begin() + static_cast<std::ptrdiff_t>(globalsOffset + 7));
         infekt::PatchState threeDecoded;
         ok &= check(infekt::PatchStateCodec::decode(threeBytes.data(), threeBytes.size(),
                                                     threeDecoded)
                         && threeDecoded.globals[0] == 1 && threeDecoded.globals[2] == 1
                         && threeDecoded.globals[3] == 32 && threeDecoded.globals[4] == 0
-                        && threeDecoded.globals[5] == 0,
+                        && threeDecoded.globals[5] == 0 && threeDecoded.globals[6] == 0,
                     "legacy three-global state decodes");
         ok &= check(threeBytes.size() == infekt::PatchStateCodec::minSize(),
                     "three-global state is the minimum accepted size");

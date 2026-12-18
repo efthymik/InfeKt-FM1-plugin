@@ -270,7 +270,8 @@
             {"id": "filterSmooth", "l": "FLT SMOOTH", "t": "toggle", "w": 78, "n": "FILTER SMOOTH"},
             {"id": "bypass", "l": "BYPASS", "t": "toggle", "n": "BYPASS"}
           ], [
-            {"id": "hostBpm", "l": "HOST BPM", "t": "toggle", "w": 70, "n": "HOST BPM SYNC"}
+            {"id": "hostBpm", "l": "HOST BPM", "t": "toggle", "w": 70, "n": "HOST BPM SYNC"},
+            {"id": "limiter", "l": "LIMITER", "t": "toggle", "w": 70, "n": "LIMITER"}
           ]]}}
         ]},
         {"w": 1.15, "dir": "h", "items": [

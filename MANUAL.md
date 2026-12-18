@@ -830,6 +830,12 @@ Two passive meters show the true final output, measured at the host rate after t
 
 Both use fixed semantic colours in every skin and colorway: green below about −24 dBFS, green → yellow from −24 to −12, yellow → amber from −12 to −6, amber → red from −6 to 0. Above 0 dBFS the bar is solid red and the numeric readout shows `+dB` in red. The meters are read-only: nothing in the plugin turns the level down for you. Above 0 dBFS means the plugin is fine and the DAW/output will clip — turn `VOLUME` or the DAW fader down. In the standalone build there is no DAW fader: the OS/device output clips above 0 dBFS, so keep `VOLUME` below full scale.
 
+### 9.10 Optional output limiter
+
+`LIMITER` is an opt-in, automatable toggle in the ENGINE section on the ARP / SETTINGS page (the row with `HOST BPM`). It is a zero-latency, stereo-linked soft-knee peak limiter at the very end of the output path: after the resampler and before the passive output meters. It uses a fixed internal ceiling of about −0.3 dBFS with a 3 dB soft knee, a 1.5 ms hold and a 100 ms release. There is no ceiling control, no release control, no lookahead, no oversampling and no auto gain. Attack is immediate; an on/off crossfade of about 5 ms avoids clicks when the toggle is automated.
+
+With the limiter on, the final output stays below the fixed ceiling. With it off, the limiter is bypassed exactly and the signal path is bit-identical to the unclipped path described above. The limiter is not a patch setting: it is never written into the 256 patch bytes or `.syx` files, and loading a patch never changes it. It is saved with the project state (a state saved before the limiter existed loads with it off). New instances take their starting value from `limiterDefault` in `settings.json` (built-in fallback `false`), and `SAVE DEFAULTS` stores it. The meters measure final output after the limiter, so with the limiter on they show the limited post-limiter level; nothing in the plugin still hard-clips, and the limiter is not a gain-reduction meter.
+
 ---
 
 ## 10. Voice and performance
@@ -925,7 +931,7 @@ Two of the 60 overlap something in the firmware: `P007` is the MIDI part volume 
 
 ### 11.3 State
 
-The plugin's saved state is the whole patch, the shimmer extension, six engine globals (reverb full, osc clean, filter smooth, max voices, resampling, host BPM sync) and bypass. A state saved before resampling existed loads with resampling off, so old projects play as they did.
+The plugin's saved state is the whole patch, the shimmer extension, seven engine globals (reverb full, osc clean, filter smooth, max voices, resampling, host BPM sync, limiter) and bypass. A state saved before resampling existed loads with resampling off, so old projects play as they did; a state saved before the limiter existed loads with the limiter off.
 
 ### 11.4 Changing the appearance
 
@@ -969,10 +975,7 @@ reload live. The palette, chrome and tactile tables are in `src/gui/Theme.cpp`.
 ### 11.5 Settings and zoom
 
 UI zoom is global and remembered for the session, not stored in the project.
-`SAVE DEFAULTS` on ARP / SETTINGS stores the current zoom, resampling mode and
-sound-quality switches (`REV FULL`, `OSC CLEAN`, `FLT SMOOTH`) as defaults for
-new instances. A project always restores its own sound settings; loading a
-project never changes the defaults.
+`SAVE DEFAULTS` on ARP / SETTINGS stores the current zoom, resampling mode, sound-quality switches (`REV FULL`, `OSC CLEAN`, `FLT SMOOTH`) and `LIMITER` as defaults for new instances. A project always restores its own sound settings; loading a project never changes the defaults.
 
 `settings.json` lives beside the user data (Linux:
 `~/.config/InfeKt-FM1/settings.json`; Windows:
@@ -989,14 +992,17 @@ editor open:
   "resamplerDefault": 3,
   "reverbFullDefault": true,
   "oscCleanDefault": true,
-  "filterSmoothDefault": true
+  "filterSmoothDefault": true,
+  "limiterDefault": false
 }
 ```
 
 `uiScale` is `"auto"` or a percent; `resamplerDefault` is 0..3 (Off..High).
 `reverbFullDefault`, `oscCleanDefault` and `filterSmoothDefault` are booleans
 for new instances; their built-in defaults are on (best sound quality), and a
-project's saved state overrides them. Missing or invalid values fall back to
+project's saved state overrides them. `limiterDefault` is the new-instance
+default for the output limiter; its built-in fallback is `false`, and loading
+a project never changes it. Missing or invalid values fall back to
 those defaults, unknown keys are preserved, and writes are atomic. When the
 editor opens, missing keys are added with those defaults; existing keys,
 including `gui` and `colorway`, are never rewritten. An unreadable
@@ -1088,6 +1094,7 @@ Ranges are as displayed. "Bipolar" means the display runs from −64 to +63 arou
 | REV FULL | on/off | on | full-rate reverb; new-instance default from `reverbFullDefault` |
 | OSC CLEAN | on/off | on | cleaner oscillator steps; new-instance default from `oscCleanDefault` |
 | FLT SMOOTH | on/off | on | glide on cutoff/resonance knob moves; new-instance default from `filterSmoothDefault` |
+| LIMITER | on/off | off | optional zero-latency output limiter; new-instance default from `limiterDefault`; saved with the project, not a patch setting |
 | BYPASS | on/off | off | |
 | MAX VOICES | 1 … 128 | 32 | 1 = mono |
 | SHIM ROUTE 1 … 12 | 0 / 1 / 2 | 0 | routes a matrix slot (1–9), an LFO assign (10–11) or LFO 3 (12) to shimmer AMOUNT (1) or MODULATION (2); see 9.6 |
