@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -44,6 +45,160 @@ bool compareBlock(const float* aL, const float* aR, const float* bL, const float
     return true;
 }
 
+void makeLoudPatch(uint8_t* patch)
+{
+    std::memcpy(patch, INIT_PATCH, 256);
+    /* two detuned pulse/square oscillators, max volumes, unison, fast amp env */
+    patch[17] = 127; patch[18] = 0; patch[19] = 0;
+    patch[22] = 127; patch[23] = 0; patch[24] = 0;
+    patch[25] = 64; patch[26] = 80;
+    patch[33] = 64; patch[34] = 0; patch[35] = 0; patch[36] = 127;
+    patch[37] = 0; patch[38] = 0;
+    patch[91] = 127; patch[10] = 64;
+    patch[112] = 0; patch[113] = 0;
+    patch[59] = 0; patch[60] = 64; patch[61] = 127; patch[63] = 0;
+    patch[97] = 7; patch[98] = 48; patch[99] = 127;
+}
+
+const int kChordNotes[] = {36, 48, 55, 60, 64};
+
+float peakOf(const float* l, const float* r, int n, float& peakL, float& peakR)
+{
+    peakL = 0.0f;
+    peakR = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        peakL = std::fmax(peakL, std::fabs(l[i]));
+        peakR = std::fmax(peakR, std::fabs(r[i]));
+    }
+    return std::fmax(peakL, peakR);
+}
+
+bool loudChordUnclippedAndMetered()
+{
+    EngineHost host;
+    host.prepare(44100.0);
+    uint8_t patch[256];
+    makeLoudPatch(patch);
+    host.setPatch(patch);
+    for (int note : kChordNotes)
+        host.midi(0x90, static_cast<uint8_t>(note), 127);
+
+    float l[kBlock], r[kBlock];
+    float overall = 0.0f;
+    bool meterOk = true;
+    bool above = false;
+    bool clipL = false;
+    bool clipR = false;
+    for (int b = 0; b < 64; ++b) {
+        host.process(nullptr, nullptr, l, r, kBlock, nullptr, 0);
+        float peakL = 0.0f, peakR = 0.0f;
+        const float blockPeak = peakOf(l, r, kBlock, peakL, peakR);
+        overall = std::fmax(overall, blockPeak);
+        if (peakL > 1.0f)
+            clipL = true;
+        if (peakR > 1.0f)
+            clipR = true;
+        const auto m = host.meter();
+        if (m.peakL != peakL || m.peakR != peakR)
+            meterOk = false;
+        if (m.clipL != clipL || m.clipR != clipR)
+            meterOk = false;
+        if (m.holdL < m.levelL - 1e-6f || m.holdR < m.levelR - 1e-6f)
+            meterOk = false;
+        if (m.peakL > 1.0f || m.peakR > 1.0f)
+            above = true;
+    }
+    std::printf("loud chord peak %.3f (meter %s)\n", overall, meterOk ? "ok" : "bad");
+    return overall > 1.0f && above && meterOk && clipL && clipR;
+}
+
+bool hostRateMeterIncludesResamplerOvershoot()
+{
+    EngineHost host;
+    host.setResampling(infekt::kResamplerHigh);
+    host.prepare(48000.0);
+    uint8_t patch[256];
+    makeLoudPatch(patch);
+    host.setPatch(patch);
+    for (int note : kChordNotes)
+        host.midi(0x90, static_cast<uint8_t>(note), 127);
+
+    float l[kBlock], r[kBlock];
+    float overall = 0.0f;
+    bool meterOk = true;
+    bool above = false;
+    for (int b = 0; b < 96; ++b) {
+        host.process(nullptr, nullptr, l, r, kBlock, nullptr, 0);
+        float peakL = 0.0f, peakR = 0.0f;
+        const float blockPeak = peakOf(l, r, kBlock, peakL, peakR);
+        overall = std::fmax(overall, blockPeak);
+        const auto m = host.meter();
+        if (m.peakL != peakL || m.peakR != peakR)
+            meterOk = false;
+        if (m.peakL > 1.0f || m.peakR > 1.0f)
+            above = true;
+    }
+    std::printf("48 kHz host-rate peak %.3f (meter %s)\n", overall, meterOk ? "ok" : "bad");
+    return overall > 1.0f && above && meterOk;
+}
+
+std::vector<float> renderPartVolumeCase(uint8_t byte7, bool setParam7,
+                                        bool hostCc7, bool externalCc7)
+{
+    EngineHost host;
+    host.prepare(44100.0);
+    uint8_t patch[256];
+    makeLoudPatch(patch);
+    patch[7] = byte7;
+    host.setPatch(patch);
+    if (setParam7)
+        host.setParam(7, 0);
+    if (externalCc7)
+        host.midi(0xB0, 7, 0);
+    for (int note : kChordNotes)
+        host.midi(0x90, static_cast<uint8_t>(note), 127);
+
+    infekt::MidiEvent events[6];
+    int eventCount = 0;
+    if (hostCc7) {
+        events[eventCount].sampleOffset = 0;
+        events[eventCount].status = 0xB0;
+        events[eventCount].d1 = 7;
+        events[eventCount].d2 = 0;
+        ++eventCount;
+    }
+
+    std::vector<float> out;
+    float l[kBlock], r[kBlock];
+    for (int b = 0; b < 24; ++b) {
+        host.process(nullptr, nullptr, l, r, kBlock,
+                     b == 0 ? events : nullptr, b == 0 ? eventCount : 0);
+        out.insert(out.end(), l, l + kBlock);
+        out.insert(out.end(), r, r + kBlock);
+    }
+    uint8_t got[256];
+    host.getPatch(got);
+    if (setParam7 || hostCc7 || externalCc7) {
+        if (got[7] != (setParam7 ? 0 : byte7))
+            out.push_back(-12345.0f);   /* sentinel: patch byte was overwritten */
+    }
+    return out;
+}
+
+bool partVolumeDecoupled()
+{
+    const auto reference = renderPartVolumeCase(127, false, false, false);
+    const auto dataByte = renderPartVolumeCase(0, false, false, false);
+    const auto rawParam = renderPartVolumeCase(127, true, false, false);
+    const auto hostCc = renderPartVolumeCase(127, false, true, false);
+    const auto externalCc = renderPartVolumeCase(127, false, false, true);
+    bool ok = reference == dataByte;
+    ok &= reference == rawParam;
+    ok &= reference == hostCc;
+    ok &= reference == externalCc;
+    return ok;
+}
+
 } // namespace
 
 int main()
@@ -60,6 +215,7 @@ int main()
     ref->uni_steal = 1;
     ref->osc_clean = 0.0f;
     ref->flt_sm = 0;
+    ref->clip_in_render = 0;   /* the plugin's unclipped signal path */
     sy_set_max_voices(ref.get(), 32);
     hyb_rv_set_full(ref.get(), 0);
     const uint8_t shim[8] = {0, 0, 100, 64, 0, 0, 0, 57};
@@ -102,6 +258,9 @@ int main()
     }
 
     sy_all_off(ref.get());
+    ok &= loudChordUnclippedAndMetered();
+    ok &= hostRateMeterIncludesResamplerOvershoot();
+    ok &= partVolumeDecoupled();
     std::printf(ok ? "ok\n" : "mismatch\n");
     return ok ? 0 : 1;
 }

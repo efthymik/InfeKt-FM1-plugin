@@ -37,6 +37,17 @@ struct Appearance {
 
 const Palette& cobaltPalette();
 const Palette& virusRedPalette();
+
+/* Fixed semantic output-meter colours: the same in every skin/colorway. */
+juce::Colour meterTrack();
+juce::Colour meterBorder();
+juce::Colour meterGreen();
+juce::Colour meterYellow();
+juce::Colour meterAmber();
+juce::Colour meterRed();
+juce::Colour meterHold();
+/* continuous green -> yellow -> amber -> red mapping by linear level */
+juce::Colour meterColour(float linear);
 const SectionChrome& quietFramesChrome();
 const SectionChrome& framelessCardsChrome();
 const SectionChrome& hairlinesChrome();

@@ -821,6 +821,15 @@ After the EQ comes the **BOOST** stage (`BOOST` + `TUNE` on the DISTORTION / BOO
 
 > **NOTE** DRY is not an output switch. It attenuates the dry part of the send effects and the dry signal through the effects block. With a send up, turning DRY down gives you the wet signal only. Output level is VOLUME.
 
+**Output level, clipping and metering.** The plugin's signal path stays in floating point and never clips internally: there is no hard clip, soft clip, limiter, AGC, auto-normalisation or automatic gain reduction. Output can exceed ±1.0 (0 dBFS) in float; only the DAW master/bus or the audio device's DAC clips. `VOLUME` (patch byte 91) is the only user-facing level control; there is no PART VOL control.
+
+Two passive meters show the true final output, measured at the host rate after the resampler:
+
+- the two small vertical flat L/R bars beside `VA SYNTHESIZER` in the header are the always-visible mini meters (they stay visible when `RAW BYTES` is shown);
+- the continuous stereo L/R meter in the `OUTPUT` section on the EFFECTS page is the detailed meter, with a peak-hold marker and a numeric dB readout.
+
+Both use fixed semantic colours in every skin and colorway: green below about −24 dBFS, green → yellow from −24 to −12, yellow → amber from −12 to −6, amber → red from −6 to 0. Above 0 dBFS the bar is solid red and the numeric readout shows `+dB` in red. The meters are read-only: nothing in the plugin turns the level down for you. Above 0 dBFS means the plugin is fine and the DAW/output will clip — turn `VOLUME` or the DAW fader down. In the standalone build there is no DAW fader: the OS/device output clips above 0 dBFS, so keep `VOLUME` below full scale.
+
 ---
 
 ## 10. Voice and performance
@@ -887,7 +896,7 @@ A patch is the firmware's **256-byte dump**, plus a small extension:
 - **Bytes 240–249** — the patch name (10 ASCII characters).
 - **The shimmer extension** — eight shimmer values, twelve shimmer route bytes and a W GLIDE value, stored alongside the patch.
 
-Factory banks A and B are embedded and read-only; they load through the same patch model as anything else.
+Factory banks A and B are embedded and read-only; they load through the same patch model as anything else. Every `.syx` load/export preserves all 256 patch bytes exactly, including opaque byte 7, the name bytes 240–249 and any extension frame.
 
 Patches of format version 5 and 6 load like the 1.26 firmware: the three EQ gains (bytes B 92, 95 and 96) return to 64 and matrix slots 4–6 are off. Every other byte loads as stored. Version 7 loads as stored.
 
@@ -910,7 +919,7 @@ discarded:
 
 The factory banks really do use them: 27 of the 60 are non-zero somewhere in bank A, 26 in bank B. They are the firmware's bytes for features the engine does not expose. Keeping them preserved means a factory patch survives a load/edit/save round trip unchanged, and the gate lets you experiment with undocumented parameters.
 
-Two of the 60 overlap something real: `P007` is the MIDI part volume (CC 7), which has no friendly control, and `P050` is a byte the engine names but never reads.
+Two of the 60 overlap something in the firmware: `P007` is the MIDI part volume (CC 7) byte and `P050` is a byte the engine names but never reads. In the plugin, PART VOL is not exposed: the engine's part volume stays fixed at unity (127), and raw `P007` edits or incoming MIDI CC 7 do not change the hidden part volume. Byte 7 is kept as opaque preserved patch data so every `.syx` load/export keeps all 256 bytes exact. The only user-facing level control is `VOLUME` (patch byte 91).
 
 > **NOTE** Treat the raw grid as a preservation/debug surface, not a parameter page. Most of the values do nothing here. If you save a patch with raw values changed, the change is stored but is unlikely to have an audible effect. Reload the patch to undo changes.
 
@@ -1367,7 +1376,7 @@ Sources are shared within a lettered family (2A/2B, 3A/3B/3C).
 
 | Byte | Default | Note |
 |---|---|---|
-| 7 | 127 | the MIDI part volume (CC 7); no panel control |
+| 7 | 127 | opaque preserved patch data (the firmware's MIDI part volume byte); no panel control, and CC 7 does not drive the hidden part volume in the plugin |
 | 50 | 0 | named `A50` in the engine, never read |
 | all others | 0 | no known meaning; preserved so patches round-trip unchanged |
 

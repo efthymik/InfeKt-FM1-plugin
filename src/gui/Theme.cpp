@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "Theme.h"
 
+#include "ui_layout.h"
+
+#include <algorithm>
+#include <cmath>
+
 namespace infekt::gui {
 
 namespace {
@@ -11,6 +16,35 @@ juce::Colour c(juce::uint32 argb)
 }
 
 } // namespace
+
+juce::Colour meterTrack() { return juce::Colour(ui::theme::meterTrack); }
+juce::Colour meterBorder() { return juce::Colour(ui::theme::meterBorder); }
+juce::Colour meterGreen() { return juce::Colour(ui::theme::meterGreen); }
+juce::Colour meterYellow() { return juce::Colour(ui::theme::meterYellow); }
+juce::Colour meterAmber() { return juce::Colour(ui::theme::meterAmber); }
+juce::Colour meterRed() { return juce::Colour(ui::theme::meterRed); }
+juce::Colour meterHold() { return juce::Colour(ui::theme::meterHold); }
+
+juce::Colour meterColour(float linear)
+{
+    if (!(linear > 0.0f) || !std::isfinite(linear))
+        return meterGreen();
+    const float db = 20.0f * std::log10(linear);
+    if (db <= -24.0f)
+        return meterGreen();
+    if (db >= 0.0f)
+        return meterRed();
+    if (db < -12.0f) {
+        const float t = (db + 24.0f) / 12.0f;
+        return meterGreen().interpolatedWith(meterYellow(), std::clamp(t, 0.0f, 1.0f));
+    }
+    if (db < -6.0f) {
+        const float t = (db + 12.0f) / 6.0f;
+        return meterYellow().interpolatedWith(meterAmber(), std::clamp(t, 0.0f, 1.0f));
+    }
+    const float t = (db + 6.0f) / 6.0f;
+    return meterAmber().interpolatedWith(meterRed(), std::clamp(t, 0.0f, 1.0f));
+}
 
 const Palette& cobaltPalette()
 {

@@ -75,10 +75,14 @@ int main()
     const std::array<uint8_t, 8> expectedShim = {119, 1, 94, 43, 37, 0, 1, 57};
     check(a001.shim == expectedShim, "A001 shimmer values");
 
+    const auto& a006 = factory.bank(0).slots[5];
+    check(a006.bytes[7] == 80, "A006 keeps its opaque byte 7 (80)");
+
     const auto& b001 = factory.bank(1).slots[0];
     check(b001.name() == "AM Andrmda", "B001 name");
     check(!b001.hasExtension, "B001 has no extension");
     check(b001.isDefaultExtension(), "B001 uses the default extension");
+    check(b001.bytes[7] == 0, "B001 keeps its opaque byte 7 (0)");
 
     for (int bank = 0; bank < 2; ++bank) {
         for (int i = 0; i < 128; ++i) {
@@ -106,6 +110,9 @@ int main()
         if (parsed.patches.size() != items.size())
             continue;
 
+        bool allBytes = true;
+        bool allNames = true;
+        bool allByte7 = true;
         for (std::size_t i = 0; i < items.size(); ++i) {
             const auto& in = items[i];
             const auto& out = parsed.patches[i];
@@ -113,9 +120,20 @@ int main()
             check(out.bank == in.bank && out.program == in.program,
                   "round-trip bank/program");
             check(out.patch == in.patch, "round-trip sound fields");
+            if (out.patch.bytes != in.patch.bytes)
+                allBytes = false;
+            if (out.patch.bytes[7] != in.patch.bytes[7])
+                allByte7 = false;
+            for (int b = 240; b < 250; ++b)
+                if (out.patch.bytes[static_cast<std::size_t>(b)]
+                    != in.patch.bytes[static_cast<std::size_t>(b)])
+                    allNames = false;
             if (!in.patch.isDefaultExtension())
                 check(out.patch.hasExtension, "round-trip keeps a non-default extension");
         }
+        check(allBytes, "round-trip keeps all 256 patch bytes");
+        check(allByte7, "round-trip keeps byte 7 exactly");
+        check(allNames, "round-trip keeps all name bytes");
     }
 
     /* A changed payload byte with a stale checksum is not accepted. */

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Controls.h"
+#include "Meters.h"
 #include "ui_layout.h"
 
 namespace infekt::gui {
@@ -105,6 +106,19 @@ public:
 
 private:
     void paintBody(juce::Graphics&) override;
+};
+
+/* OUTPUT: the DRY / VOLUME / PAN rows plus the detailed passive meter. */
+class OutputSection final : public SectionPanel {
+public:
+    OutputSection(ControlContext& context, int section);
+
+    void setMeter(const EngineHost::MeterReading& reading) { meter_.setReading(reading); }
+
+private:
+    void layoutBody() override;
+
+    OutputMeterComponent meter_;
 };
 
 /* DEFAULTS: SAVE DEFAULTS, the SHOW RAW gate and the current defaults. */

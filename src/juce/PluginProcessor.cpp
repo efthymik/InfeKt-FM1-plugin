@@ -254,6 +254,7 @@ void InfektJuceProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             lastBypass_ = true;
         }
         buffer.clear();
+        host_.resetMeter();
         return;
     }
     if (lastBypass_) {
@@ -296,6 +297,7 @@ void InfektJuceProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer,
         lastHostBypassed_ = true;
     }
     buffer.clear();
+    host_.resetMeter();
 }
 
 juce::AudioProcessorEditor* InfektJuceProcessor::createEditor()

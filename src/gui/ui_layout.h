@@ -483,6 +483,13 @@ inline constexpr uint32_t mtx = 0xff3fc2b0u;
 inline constexpr uint32_t fx = 0xff45b0e5u;
 inline constexpr uint32_t arp = 0xffee8a4au;
 inline constexpr uint32_t sys = 0xffa3afc0u;
+inline constexpr uint32_t meterTrack = 0xff0c1015u;
+inline constexpr uint32_t meterBorder = 0xff3c4652u;
+inline constexpr uint32_t meterGreen = 0xff3ddc84u;
+inline constexpr uint32_t meterYellow = 0xfff2d64bu;
+inline constexpr uint32_t meterAmber = 0xffff9f2eu;
+inline constexpr uint32_t meterRed = 0xffff4136u;
+inline constexpr uint32_t meterHold = 0xffe8eef6u;
 } // namespace theme
 
 namespace metrics {

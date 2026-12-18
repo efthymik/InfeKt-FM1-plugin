@@ -32,6 +32,13 @@ bool midiIsCritical(const MidiEvent& e)
     }
     return e.status == 0xFF;                             /* reset */
 }
+
+/* PART VOL is not a plugin control: byte 7 is opaque preserved patch data
+ * and CC 7 must not reach the engine's hidden part volume. */
+bool isPartVolumeController(const MidiEvent& e)
+{
+    return (e.status & 0xF0) == 0xB0 && e.d1 == 7;
+}
 }
 
 EngineHost::EngineHost()
@@ -121,6 +128,10 @@ void EngineHost::initEngine()
 
     /* The plugin is a desktop instrument: no reference's two-block note latency. */
     synth_->opt = 0;
+    /* The plugin's signal path stays floating point and unclipped: the DAW /
+     * master / DAC is the only place that clips.  (sy_init turns the engine's
+     * hard clip on for the firmware/oracle CLI; never turn it back on here.) */
+    synth_->clip_in_render = 0;
     synth_->channel = -1;
     synth_->max_voices = 32;      /* default; the pool bound is SY_MAX_VOICES (128), the MAX VOICES parameter may lower it */
     synth_->uni_max = 12;
@@ -168,6 +179,7 @@ void EngineHost::initEngine()
     appliedPatchVersion_ = 0;
     applyPendingPatch();
     applyPendingSwitches();
+    resetMeter();
 }
 
 void EngineHost::applyPendingResampling()
@@ -210,6 +222,39 @@ void EngineHost::reset()
     std::memset(inAccR_, 0, sizeof inAccR_);
     outRs_.reset();
     inRs_.reset();
+    resetMeter();
+}
+
+EngineHost::MeterReading EngineHost::meter() const
+{
+    MeterReading r;
+    r.peakL = meterPeakL_.load(std::memory_order_relaxed);
+    r.peakR = meterPeakR_.load(std::memory_order_relaxed);
+    r.levelL = meterLevelL_.load(std::memory_order_relaxed);
+    r.levelR = meterLevelR_.load(std::memory_order_relaxed);
+    r.holdL = meterHoldL_.load(std::memory_order_relaxed);
+    r.holdR = meterHoldR_.load(std::memory_order_relaxed);
+    r.clipL = meterClipL_.load(std::memory_order_relaxed);
+    r.clipR = meterClipR_.load(std::memory_order_relaxed);
+    return r;
+}
+
+void EngineHost::resetMeter()
+{
+    meterLevelStateL_ = 0.0f;
+    meterLevelStateR_ = 0.0f;
+    meterHoldStateL_ = 0.0f;
+    meterHoldStateR_ = 0.0f;
+    meterHoldAgeL_ = 0;
+    meterHoldAgeR_ = 0;
+    meterPeakL_.store(0.0f, std::memory_order_relaxed);
+    meterPeakR_.store(0.0f, std::memory_order_relaxed);
+    meterLevelL_.store(0.0f, std::memory_order_relaxed);
+    meterLevelR_.store(0.0f, std::memory_order_relaxed);
+    meterHoldL_.store(0.0f, std::memory_order_relaxed);
+    meterHoldR_.store(0.0f, std::memory_order_relaxed);
+    meterClipL_.store(false, std::memory_order_relaxed);
+    meterClipR_.store(false, std::memory_order_relaxed);
 }
 
 void EngineHost::setPatch(const uint8_t* patch)
@@ -423,6 +468,10 @@ void EngineHost::drainExternalMidi()
     if (midiOverflowRead_ == midiOverflowWrite_) {
         while (r != w) {
             const auto& e = externalMidi_[r % kExternalMidiCapacity];
+            if (isPartVolumeController(e)) {
+                ++r;
+                continue;
+            }
             if (!sy_midi_try(synth_.get(), e.status, e.d1, e.d2))
                 break;
             ++r;
@@ -454,6 +503,9 @@ void EngineHost::applyPendingPatch()
 
     sy_all_off(synth_.get());
     sy_load_patch(synth_.get(), tmp);
+    /* byte 7 is opaque preserved patch data; the engine's part volume stays at unity */
+    synth_->patch[7] = 127;
+    synth_->pv[7] = 127.0f;
     appliedPatchVersion_ = v;
 
     for (auto& d : paramDirty_)
@@ -468,6 +520,8 @@ void EngineHost::applyPendingParams()
             const int bit = __builtin_ctzll(bits);
             bits &= bits - 1;
             const int byte = block * 64 + bit;
+            if (byte == 7)
+                continue;   /* PART VOL stays removed: byte 7 is data only */
             const int value = patch_[byte].load(std::memory_order_relaxed);
             sy_set_param(synth_.get(), byte, value);
         }
@@ -569,6 +623,8 @@ void EngineHost::processDirect(const float* inL, const float* inR,
 {
     int pos = 0;
     int ev = 0;
+    float peakL = 0.0f;
+    float peakR = 0.0f;
 
     while (pos < frames) {
         while (ev < eventCount && events[ev].sampleOffset <= pos) {
@@ -594,10 +650,19 @@ void EngineHost::processDirect(const float* inL, const float* inR,
             for (int i = 0; i < n; ++i)
                 collectInput(inL ? inL[pos + i] : 0.0f, inR ? inR[pos + i] : 0.0f);
         }
+        const int read = fifoRead_;
         if (outL)
-            std::memcpy(outL + pos, fifoL_ + fifoRead_, static_cast<std::size_t>(n) * sizeof(float));
+            std::memcpy(outL + pos, fifoL_ + read, static_cast<std::size_t>(n) * sizeof(float));
         if (outR)
-            std::memcpy(outR + pos, fifoR_ + fifoRead_, static_cast<std::size_t>(n) * sizeof(float));
+            std::memcpy(outR + pos, fifoR_ + read, static_cast<std::size_t>(n) * sizeof(float));
+        for (int i = 0; i < n; ++i) {
+            const float l = std::fabs(fifoL_[read + i]);
+            const float r = std::fabs(fifoR_[read + i]);
+            if (l > peakL)
+                peakL = l;
+            if (r > peakR)
+                peakR = r;
+        }
         pos += n;
         fifoRead_ += n;
         fifoCount_ -= n;
@@ -610,6 +675,7 @@ void EngineHost::processDirect(const float* inL, const float* inR,
         handleEvent(events[ev]);
         ++ev;
     }
+    updateMeter(peakL, peakR, frames);
 }
 
 void EngineHost::processConverted(const float* inL, const float* inR,
@@ -621,6 +687,8 @@ void EngineHost::processConverted(const float* inL, const float* inR,
      * output in one buffer), then the output frame comes out, rendering an
      * engine block whenever the output resampler needs more. */
     int ev = 0;
+    float peakL = 0.0f;
+    float peakR = 0.0f;
     for (int i = 0; i < frames; ++i) {
         if (input) {
             inRs_.push(inL ? inL[i] : 0.0f, inR ? inR[i] : 0.0f);
@@ -644,6 +712,12 @@ void EngineHost::processConverted(const float* inL, const float* inR,
 
         float l, r;
         outRs_.pull(l, r);
+        const float al = std::fabs(l);
+        const float ar = std::fabs(r);
+        if (al > peakL)
+            peakL = al;
+        if (ar > peakR)
+            peakR = ar;
         if (outL)
             outL[i] = l;
         if (outR)
@@ -654,10 +728,13 @@ void EngineHost::processConverted(const float* inL, const float* inR,
         handleEvent(events[ev]);
         ++ev;
     }
+    updateMeter(peakL, peakR, frames);
 }
 
 void EngineHost::handleEvent(const MidiEvent& e)
 {
+    if (isPartVolumeController(e))
+        return;
     /* The engine writes a controller 0..119 (not the mod wheel or the pedal)
      * into its patch byte (synth.c apply_event): mirror it, so the patch a
      * host saves holds it too.  Do this before queueing: a deferred event must
@@ -667,6 +744,59 @@ void EngineHost::handleEvent(const MidiEvent& e)
         ccEdits_.fetch_add(1, std::memory_order_release);
     }
     queueMidiEvent(e);
+}
+
+void EngineHost::updateMeter(float peakL, float peakR, int frames)
+{
+    if (!(peakL >= 0.0f) || !std::isfinite(peakL))
+        peakL = 0.0f;
+    if (!(peakR >= 0.0f) || !std::isfinite(peakR))
+        peakR = 0.0f;
+    if (frames < 1)
+        frames = 1;
+    const double rate = hostRate_ > 0.0 ? hostRate_ : kHardwareRate;
+    const float dt = static_cast<float>(static_cast<double>(frames) / rate);
+    const float decay = std::exp(-2.302585093f * dt);   /* 20 dB/s */
+    const uint32_t holdFrames = static_cast<uint32_t>(
+        std::lround(rate * 1.2));
+
+    auto channel = [&](float peak, float& level, float& hold, uint32_t& age,
+                       std::atomic<float>& peakOut, std::atomic<float>& levelOut,
+                       std::atomic<float>& holdOut, std::atomic<bool>& clipOut) {
+        if (peak >= level) {
+            level = peak;
+        } else {
+            level *= decay;
+            if (level < peak)
+                level = peak;
+            if (level < 1.0e-6f)
+                level = 0.0f;
+        }
+        if (peak >= hold) {
+            hold = peak;
+            age = 0;
+        } else {
+            if (age <= holdFrames)
+                age += static_cast<uint32_t>(frames);
+            if (age > holdFrames) {
+                hold *= decay;
+                if (hold < level)
+                    hold = level;
+                if (hold < 1.0e-6f)
+                    hold = 0.0f;
+            }
+        }
+        if (peak > 1.0f)
+            clipOut.store(true, std::memory_order_relaxed);
+        peakOut.store(peak, std::memory_order_relaxed);
+        levelOut.store(level, std::memory_order_relaxed);
+        holdOut.store(hold, std::memory_order_relaxed);
+    };
+
+    channel(peakL, meterLevelStateL_, meterHoldStateL_, meterHoldAgeL_,
+            meterPeakL_, meterLevelL_, meterHoldL_, meterClipL_);
+    channel(peakR, meterLevelStateR_, meterHoldStateR_, meterHoldAgeR_,
+            meterPeakR_, meterLevelR_, meterHoldR_, meterClipR_);
 }
 
 } // namespace infekt

@@ -783,6 +783,7 @@ function section(r) {
     const { cells, seps } = rowsLayout(s.rows, body, cellH);
     for (const y of seps) { const l = box("", body.x, y, body.w, 1); l.style.background = T.sep; }
     for (const p of cells) control(p.c, p.x, p.y, p.w, p.h, s.small);
+    if (s.title === "OUTPUT") outputMeter(body);
   } else if (s.kind === "grid") {
     for (const p of gridLayout(s.items, s.cols, body, cellH)) control(p.c, p.x, p.y, p.w, p.h, s.small);
   } else if (s.kind === "matrix") matrix(body);
@@ -922,6 +923,83 @@ function patch(body) {
   globals.push(upd); upd();
 }
 
+/* ------------------------------------------------------------ output meters */
+/* Passive demo reading: the same flat semantic-gradient bars as the editor. */
+const DEMO_METER = { L: 0.32, R: 0.25, holdL: 0.45, holdR: 0.35 };
+function meterPosition(level) {
+  if (!(level > 0)) return 0;
+  const db = 20 * Math.log10(level);
+  if (db <= -60) return 0;
+  if (db >= 0) return 1;
+  return (db + 60) / 60;
+}
+function formatMeterDb(level) {
+  if (!(level > 0)) return "-INF";
+  const db = 20 * Math.log10(level);
+  return (db > 0 ? "+" : "") + db.toFixed(1) + " dB";
+}
+function meterGradient(vertical = false) {
+  const p = db => (Math.max(0, Math.min(1, (db + 60) / 60)) * 100).toFixed(3);
+  const dir = vertical ? "to top" : "to right";
+  return `linear-gradient(${dir}, ${T.meterGreen} 0%, ${T.meterGreen} ${p(-24)}%, ` +
+         `${T.meterYellow} ${p(-12)}%, ${T.meterAmber} ${p(-6)}%, ${T.meterRed} 100%)`;
+}
+function meterBar(parent, x, y, w, h, level, hold, showHold) {
+  const track = box("", x, y, w, h, parent);
+  Object.assign(track.style, { background: T.meterTrack, border: `1px solid ${T.meterBorder}`, overflow: "hidden" });
+  const fill = box("", 0, 0, w, h, track);
+  Object.assign(fill.style, { left: "0px", top: "0px", width: "100%", height: "100%" });
+  if (level > 1) {
+    fill.style.background = T.meterRed;
+  } else {
+    const pos = meterPosition(level);
+    fill.style.background = meterGradient();
+    fill.style.clipPath = `inset(0 ${(100 * (1 - pos)).toFixed(3)}% 0 0)`;
+  }
+  if (showHold && hold > 0) {
+    const hp = meterPosition(hold);
+    const marker = box("", 0, 0, 1, h, track);
+    Object.assign(marker.style, { left: (hp * 100).toFixed(3) + "%", top: "0px", width: "1px",
+      height: "100%", transform: "translateX(-1px)", background: hold > 1 ? T.meterRed : T.meterHold });
+  }
+}
+function verticalMeterBar(parent, x, y, w, h, level, hold, showHold) {
+  const track = box("", x, y, w, h, parent);
+  Object.assign(track.style, { background: T.meterTrack, border: `1px solid ${T.meterBorder}`, overflow: "hidden" });
+  const fill = box("", 0, 0, w, h, track);
+  Object.assign(fill.style, { left: "0px", top: "0px", width: "100%", height: "100%" });
+  if (level > 1) {
+    fill.style.background = T.meterRed;
+  } else {
+    const pos = meterPosition(level);
+    fill.style.background = meterGradient(true);
+    fill.style.clipPath = `inset(${(100 * (1 - pos)).toFixed(3)}% 0 0 0)`;
+  }
+  if (showHold && hold > 0) {
+    const hp = meterPosition(hold);
+    const marker = box("", 0, 0, w, 1, track);
+    Object.assign(marker.style, { left: "0px", top: ((1 - hp) * 100).toFixed(3) + "%",
+      width: "100%", height: "1px", background: hold > 1 ? T.meterRed : T.meterHold });
+  }
+}
+function headerMeter() {
+  const root = box("", 140, 15, 15, 28);
+  root.id = "headerMeter";
+  verticalMeterBar(root, 0, 0, 6, 28, DEMO_METER.L, DEMO_METER.holdL, true);
+  verticalMeterBar(root, 9, 0, 6, 28, DEMO_METER.R, DEMO_METER.holdR, true);
+}
+function outputMeter(body) {
+  const x = body.x, y = body.y + body.h - 13, w = body.w, h = 12;
+  const root = box("", x, y, w, h);
+  root.id = "outputMeter";
+  const barW = w - 58;
+  meterBar(root, 0, 1, barW, 4, DEMO_METER.L, DEMO_METER.holdL, true);
+  meterBar(root, 0, 7, barW, 4, DEMO_METER.R, DEMO_METER.holdR, true);
+  const shown = Math.max(DEMO_METER.holdL, DEMO_METER.holdR);
+  text(formatMeterDb(shown), w - 54, 0, 54, h,
+       { size: 8, color: shown > 1 ? T.meterRed : T.title, align: "r" }, root);
+}
+
 /* ------------------------------------------------------------ header, tabs, footer */
 const sourceLabel = () => (source.bank === 2 ? "INIT" : (source.bank ? "B" : "A") + String(source.slot + 1).padStart(3, "0"));
 function header() {
@@ -931,6 +1009,7 @@ function header() {
   logo.innerHTML = `INFEKT<span style="position:static;color:${T.accent}">-FM1</span>`;
   logo.title = "ENGINE BY J0KERPACK — VERSION 0.1.0";
   text("VA SYNTHESIZER", 15, 36, 160, 11, { size: M.fLogoSub, weight: 500, color: T.hint, track: 0.2 });
+  headerMeter();
 
   const prev = box("btn", 172, 7, 24, 44, canvas, "button");
   const lcd = box("", 196, 7, 352, 44);

@@ -18,6 +18,8 @@ struct MidiEvent {
     uint8_t d2 = 0;
 };
 
+
+
 /* One complete engine per plugin instance: a heap-allocated sy_synth (the
  * voices, the effects and the reverb's whole state included -- the engine's
  * sources keep no mutable statics). Nothing is shared between instances.
@@ -28,6 +30,20 @@ struct MidiEvent {
  * the host rate.  At 44.1 kHz nothing is converted either way. */
 class EngineHost {
 public:
+    /* The passive output meter's latest atomics: peak is the latest process()
+     * call's host-rate peak, level is the decaying bar level, hold is the peak
+     * hold, and clip latches when a sample exceeded 0 dBFS (linear 1.0). */
+    struct MeterReading {
+        float peakL = 0.0f;
+        float peakR = 0.0f;
+        float levelL = 0.0f;
+        float levelR = 0.0f;
+        float holdL = 0.0f;
+        float holdR = 0.0f;
+        bool clipL = false;
+        bool clipR = false;
+    };
+
     static constexpr double kHardwareRate = 44100.0;
     static constexpr int kBlockFrames = 128;
 
@@ -85,6 +101,10 @@ public:
      * bytes again when it changes. */
     uint32_t controllerEdits() const { return ccEdits_.load(std::memory_order_acquire); }
 
+    /* The final host-rate output meter, after the resampler.  Any thread. */
+    MeterReading meter() const;
+    void resetMeter();
+
     void process(const float* inL, const float* inR,
                  float* outL, float* outR, int frames,
                  const MidiEvent* events, int eventCount);
@@ -107,6 +127,7 @@ private:
     void applyPendingParams();
     void applyPendingSwitches();
     void applyHostTempo();
+    void updateMeter(float peakL, float peakR, int frames);
     void clearOutput(float* outL, float* outR, int frames) const;
 
     std::unique_ptr<sy_synth> synth_;
@@ -175,6 +196,22 @@ private:
     float inAccR_[kBlockFrames]{};
     int inFill_ = 0;
     bool lastInput_ = false;
+
+    /* output meter: atomics for the editor; the ballistics state is audio-thread only */
+    std::atomic<float> meterPeakL_{0.0f};
+    std::atomic<float> meterPeakR_{0.0f};
+    std::atomic<float> meterLevelL_{0.0f};
+    std::atomic<float> meterLevelR_{0.0f};
+    std::atomic<float> meterHoldL_{0.0f};
+    std::atomic<float> meterHoldR_{0.0f};
+    std::atomic<bool> meterClipL_{false};
+    std::atomic<bool> meterClipR_{false};
+    float meterLevelStateL_ = 0.0f;
+    float meterLevelStateR_ = 0.0f;
+    float meterHoldStateL_ = 0.0f;
+    float meterHoldStateR_ = 0.0f;
+    uint32_t meterHoldAgeL_ = 0;
+    uint32_t meterHoldAgeR_ = 0;
 };
 
 } // namespace infekt

@@ -105,17 +105,19 @@ int main()
         host.prepare(44100.0);
         host.setPatch(INIT_PATCH);
         float l[128], r[128];
-        MidiEvent cc[3];
+        MidiEvent cc[4];
         cc[0].sampleOffset = 5;   cc[0].status = 0xB0; cc[0].d1 = 40; cc[0].d2 = 10;   /* cutoff 1 */
         cc[1].sampleOffset = 120; cc[1].status = 0xB3; cc[1].d1 = 42; cc[1].d2 = 99;   /* reso 1, channel 4 */
         cc[2].sampleOffset = 121; cc[2].status = 0xB0; cc[2].d1 = 1;  cc[2].d2 = 77;   /* the mod wheel: no byte */
+        cc[3].sampleOffset = 122; cc[3].status = 0xB0; cc[3].d1 = 7;  cc[3].d2 = 0;    /* PART VOL: ignored */
         const uint32_t before = host.controllerEdits();
-        host.process(nullptr, nullptr, l, r, 128, cc, 3);
+        host.process(nullptr, nullptr, l, r, 128, cc, 4);
         uint8_t bytes[256];
         host.getPatch(bytes);
         ok &= check(bytes[40] == 10, "CC 40 mirrored into byte 40");
         ok &= check(bytes[42] == 99, "CC 42 mirrored into byte 42");
         ok &= check(bytes[1] == INIT_PATCH[1], "the mod wheel does not write byte 1");
+        ok &= check(bytes[7] == INIT_PATCH[7], "CC 7 does not write opaque byte 7");
         ok &= check(host.controllerEdits() - before == 2, "two controller edits counted");
     }
 

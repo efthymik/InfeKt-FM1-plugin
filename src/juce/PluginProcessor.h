@@ -75,9 +75,10 @@ public:
     int8_t getSourceBank() const { return sourceBank_; }
     int8_t getSourceSlot() const { return sourceSlot_; }
 
-    /* for the GUI's status line */
+    /* for the GUI's status line and passive output meters */
     double hostSampleRate() const { return host_.hostRate(); }
     double engineSampleRate() const { return host_.engineRate(); }
+    EngineHost::MeterReading outputMeter() const { return host_.meter(); }
 
     /* UI zoom session memory: 0 unset, 1 AUTO, 2..255 percent. */
     int editorScaleCode() const { return editorScaleCode_.load(); }

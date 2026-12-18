@@ -11,11 +11,13 @@
 #include "gui/PatchBrowser.h"
 #include "gui/ParamFormat.h"
 #include "gui/Theme.h"
+#include "init_patch.h"
 #include "patch/patch.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -141,6 +143,27 @@ bool writePatchFile(const juce::File& file, const infekt::Patch& patch,
     parsed.source = "test";
     const auto bytes = infekt::PatchFile::writeSingle(parsed, true);
     return infekt::gui::paths::writeFileAtomically(file, bytes.data(), bytes.size());
+}
+
+infekt::Patch loudPatch()
+{
+    infekt::Patch patch;
+    std::copy(INIT_PATCH, INIT_PATCH + 256, patch.bytes.begin());
+    patch.bytes[17] = 127; patch.bytes[18] = 0; patch.bytes[19] = 0;
+    patch.bytes[22] = 127; patch.bytes[23] = 0; patch.bytes[24] = 0;
+    patch.bytes[25] = 64; patch.bytes[26] = 80;
+    patch.bytes[33] = 64; patch.bytes[34] = 0; patch.bytes[35] = 0; patch.bytes[36] = 127;
+    patch.bytes[37] = 0; patch.bytes[38] = 0;
+    patch.bytes[91] = 127; patch.bytes[10] = 64;
+    patch.bytes[112] = 0; patch.bytes[113] = 0;
+    patch.bytes[59] = 0; patch.bytes[60] = 64; patch.bytes[61] = 127; patch.bytes[63] = 0;
+    patch.bytes[97] = 7; patch.bytes[98] = 48; patch.bytes[99] = 127;
+    for (int i = 0; i < 8; ++i)
+        patch.shim[static_cast<std::size_t>(i)] = infekt::kShimDefaults[i];
+    patch.routes = {};
+    patch.wGlide = infekt::kShimDefaultWGlide;
+    patch.hasExtension = false;
+    return patch;
 }
 
 void testFirstEditorOpenCreatesSettings()
@@ -818,6 +841,187 @@ void testProcessorRobustness()
     check(renderTail(32) < 1e-9, "held note is cleared when host bypass ends");
 }
 
+void testLoudChordAndMeters()
+{
+    infekt::InfektJuceProcessor processor;
+    processor.prepareToPlay(44100.0, 128);
+    check(processor.loadPatch(loudPatch(), infekt::InfektJuceProcessor::kSourceUser, -1),
+          "loud chord patch loads");
+
+    juce::AudioBuffer<float> buffer(2, 128);
+    juce::MidiBuffer midi;
+    for (int note : {36, 48, 55, 60, 64})
+        midi.addEvent(juce::MidiMessage::noteOn(1, note, 1.0f), 0);
+
+    float overall = 0.0f;
+    bool lastMeterOk = false;
+    for (int block = 0; block < 64; ++block) {
+        buffer.clear();
+        processor.processBlock(buffer, midi);
+        midi.clear();
+        float peakL = 0.0f, peakR = 0.0f;
+        for (int i = 0; i < buffer.getNumSamples(); ++i) {
+            peakL = juce::jmax(peakL, std::fabs(buffer.getSample(0, i)));
+            peakR = juce::jmax(peakR, std::fabs(buffer.getSample(1, i)));
+        }
+        overall = juce::jmax(overall, juce::jmax(peakL, peakR));
+        const auto meter = processor.outputMeter();
+        lastMeterOk = meter.peakL == peakL && meter.peakR == peakR;
+    }
+    check(overall > 1.0f, "loud chord exceeds 1.0 without internal clipping");
+    const auto meter = processor.outputMeter();
+    check(lastMeterOk, "processor meter matches the host-rate block peak");
+    check(meter.holdL > 1.0f && meter.holdR > 1.0f, "meter peak hold reports above 0 dBFS");
+    check(meter.clipL && meter.clipR, "meter clip state latches above 0 dBFS");
+
+    /* Bypass is silent and resets the meter. */
+    if (auto* bypass = processor.parameters().getParameter("bypass"))
+        bypass->setValueNotifyingHost(1.0f);
+    buffer.clear();
+    juce::MidiBuffer ignored;
+    processor.processBlock(buffer, ignored);
+    const auto bypassed = processor.outputMeter();
+    check(bypassed.peakL == 0.0f && bypassed.peakR == 0.0f && !bypassed.clipL,
+          "bypass clears the output meter");
+}
+
+void testSyxRoundTrip()
+{
+    using namespace infekt;
+    InfektJuceProcessor processor;
+    processor.prepareToPlay(44100.0, 128);
+
+    /* A001 has a non-default extension frame; A006 and B001 carry opaque
+     * byte 7 values (80 and 0). */
+    check(processor.loadFactoryPatch(0, 0), "A001 loads for syx regression");
+    Patch a001;
+    processor.getCurrentPatch(a001);
+    check(a001.hasExtension, "A001 extension is loaded");
+    {
+        ParsedPatch parsed;
+        parsed.patch = a001;
+        parsed.bank = 1;
+        parsed.program = 0;
+        parsed.checksumOk = true;
+        parsed.source = "test";
+        const auto bytes = PatchFile::writeSingle(parsed, true);
+        const auto reread = PatchFile::parse(bytes.data(), bytes.size(), "export");
+        check(reread.patches.size() == 1 && reread.extensionFrames == 1,
+              "A001 export keeps its extension frame");
+        if (reread.patches.size() == 1) {
+            check(reread.patches[0].patch == a001, "A001 syx round-trip keeps all fields");
+            check(reread.patches[0].patch.bytes == a001.bytes,
+                  "A001 syx round-trip keeps all 256 bytes");
+        }
+    }
+
+    check(processor.loadFactoryPatch(0, 5), "A006 loads for byte 7 regression");
+    Patch a006;
+    processor.getCurrentPatch(a006);
+    check(a006.bytes[7] == 80, "A006 byte 7 survives load into the processor");
+    check(a006.name() == "Wicked  MS", "A006 name bytes survive load");
+    {
+        ParsedPatch parsed;
+        parsed.patch = a006;
+        parsed.bank = 2;
+        parsed.program = 5;
+        parsed.checksumOk = true;
+        parsed.source = "test";
+        const auto bytes = PatchFile::writeSingle(parsed, true);
+        const auto reread = PatchFile::parse(bytes.data(), bytes.size(), "export");
+        check(reread.patches.size() == 1, "A006 exports as one patch");
+        if (reread.patches.size() == 1) {
+            check(reread.patches[0].patch.bytes == a006.bytes,
+                  "A006 export keeps all 256 bytes including byte 7");
+            check(reread.patches[0].patch.bytes[7] == 80,
+                  "A006 export keeps byte 7 exactly");
+            bool nameOk = true;
+            for (int b = 240; b < 250; ++b)
+                if (reread.patches[0].patch.bytes[static_cast<std::size_t>(b)]
+                    != a006.bytes[static_cast<std::size_t>(b)])
+                    nameOk = false;
+            check(nameOk, "A006 export keeps all name bytes");
+        }
+    }
+
+    check(processor.loadFactoryPatch(1, 0), "B001 loads for byte 7 regression");
+    Patch b001;
+    processor.getCurrentPatch(b001);
+    check(b001.bytes[7] == 0, "B001 byte 7 survives load into the processor");
+    {
+        ParsedPatch parsed;
+        parsed.patch = b001;
+        parsed.bank = 3;
+        parsed.program = 0;
+        parsed.checksumOk = true;
+        parsed.source = "test";
+        const auto bytes = PatchFile::writeSingle(parsed, true);
+        const auto reread = PatchFile::parse(bytes.data(), bytes.size(), "export");
+        check(reread.patches.size() == 1 && reread.patches[0].patch == b001,
+              "B001 syx round-trip keeps all fields");
+    }
+}
+
+void testMeterComponents()
+{
+    using namespace infekt::gui;
+    struct Case { const char* gui; const char* chrome; const char* colorway; };
+    const Case cases[] = {
+        {"tactile", "frameless-cards", "cobalt"},
+        {"tactile", "frameless-cards", "virus-red"},
+        {"flat", "frameless-cards", "cobalt"},
+        {"flat", "quiet-frames", "cobalt"},
+        {"flat", "hairlines", "cobalt"},
+        {"flat", "frameless-cards", "virus-red"},
+    };
+    for (const auto& c : cases) {
+        paths::writeSettings({
+            {"gui", c.gui},
+            {"chrome", c.chrome},
+            {"colorway", c.colorway},
+            {"showRawPatchBytes", false},
+        });
+        infekt::InfektJuceProcessor processor;
+        processor.prepareToPlay(44100.0, 128);
+        check(processor.loadPatch(loudPatch(),
+                                  infekt::InfektJuceProcessor::kSourceUser, -1),
+              "meter test patch loads");
+        {
+            juce::AudioBuffer<float> buffer(2, 128);
+            juce::MidiBuffer midi;
+            midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 0);
+            for (int b = 0; b < 8; ++b) {
+                buffer.clear();
+                processor.processBlock(buffer, midi);
+                midi.clear();
+            }
+        }
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        auto* infektEditor = dynamic_cast<InfektEditor*>(editor.get());
+        check(infektEditor != nullptr, "meter test editor created");
+        if (!infektEditor)
+            continue;
+        infektEditor->showPage(2);
+        auto* header = findComponentWithID(*editor, "headerMeter");
+        auto* output = findComponentWithID(*editor, "outputMeter");
+        check(header != nullptr && header->isVisible(), "header L/R meter visible");
+        check(header != nullptr && header->getWidth() <= 20 && header->getHeight() >= 20
+                  && header->getHeight() > header->getWidth(),
+              "header meter is the small vertical logo-lockup pair");
+        check(output != nullptr && output->isVisible(), "OUTPUT detailed meter visible");
+        check(header != nullptr && header->getY() < 58,
+              "header meter is in the header, not the tab strip");
+
+        infektEditor->requestShowRawBytes();
+        infektEditor->confirmShowRawBytes();
+        auto* headerRaw = findComponentWithID(*editor, "headerMeter");
+        check(headerRaw != nullptr && headerRaw->isVisible(),
+              "header meter stays visible with RAW BYTES");
+        infektEditor->setShowRawBytes(false);
+    }
+    resetSettings();
+}
+
 void testRawGate()
 {
     using namespace infekt::gui;
@@ -884,6 +1088,9 @@ int main()
     testUserPatchStepping();
     testBankImport();
     testProcessorRobustness();
+    testLoudChordAndMeters();
+    testSyxRoundTrip();
+    testMeterComponents();
     testRawGate();
     resetSettings();
 

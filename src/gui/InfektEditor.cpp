@@ -4,6 +4,7 @@
 #include "AppSettings.h"
 #include "BankImport.h"
 #include "LayoutEngine.h"
+#include "Meters.h"
 #include "Panels.h"
 #include "ParamFormat.h"
 #include "PatchBrowser.h"
@@ -274,7 +275,7 @@ private:
 } // namespace
 
 class InfektEditor::Content final : public juce::Component,
-                                    private juce::Timer {
+                                    private juce::MultiTimer {
 public:
     Content(InfektEditor& owner, InfektJuceProcessor& processor, bool rawVisible)
         : owner_(owner),
@@ -362,6 +363,7 @@ public:
         dialog_.onCancel = [this] { cancelShowRawBytes(); };
         dialog_.onConfirm = [this] { confirmShowRawBytes(); };
 
+        addAndMakeVisible(headerMeter_);
         addAndMakeVisible(logoHit_);
 
         refreshRawTab();
@@ -370,7 +372,15 @@ public:
             modeAttachment_->sendInitialUpdate();
         updateHeader();
         refreshScaleCombo();
-        startTimerHz(5);
+        updateMeters();
+        startTimer(0, 200);
+        startTimer(1, 33);
+    }
+
+    ~Content() override
+    {
+        stopTimer(0);
+        stopTimer(1);
     }
 
     void showPatchBrowser() { browser_.show(); }
@@ -511,6 +521,7 @@ public:
             x += width + 5;
         }
         scale_.setBounds(1032, 16, 76, 26);
+        headerMeter_.setBounds(140, 15, 15, 28);
         logoHit_.setBounds(14, 10, 160, 26);
 
         for (int i = 0; i < ui::kPageCount; ++i)
@@ -629,6 +640,8 @@ private:
                     patchSections_.push_back(patch);
                 if (auto* defaults = dynamic_cast<DefaultsSection*>(section.get()))
                     defaultsSection_ = defaults;
+                if (auto* output = dynamic_cast<OutputSection*>(section.get()))
+                    outputSection_ = output;
                 sections_.push_back(std::move(section));
             }
             addAndMakeVisible(*page);
@@ -754,8 +767,12 @@ private:
             patch->update();
     }
 
-    void timerCallback() override
+    void timerCallback(int timerID) override
     {
+        if (timerID == 1) {
+            updateMeters();
+            return;
+        }
         updateHeader();
         Status s;
         s.engine = processor_.engineSampleRate();
@@ -769,6 +786,14 @@ private:
         }
         if (currentPage_ == 3 && defaultsSection_)
             defaultsSection_->refresh();
+    }
+
+    void updateMeters()
+    {
+        const auto reading = processor_.outputMeter();
+        headerMeter_.setReading(reading);
+        if (outputSection_)
+            outputSection_->setMeter(reading);
     }
 
     void refreshScaleCombo()
@@ -935,6 +960,7 @@ private:
 
     juce::TextButton prev_, next_;
     Lcd lcd_;
+    HeaderMeter headerMeter_;
     juce::TextButton browse_, init_, save_, saveAs_, import_, export_;
     juce::ComboBox scale_;
     std::array<juce::TextButton, ui::kPageCount> tabs_;
@@ -942,6 +968,7 @@ private:
     std::vector<std::unique_ptr<SectionPanel>> sections_;
     std::vector<PatchSection*> patchSections_;
     DefaultsSection* defaultsSection_ = nullptr;
+    OutputSection* outputSection_ = nullptr;
     PatchBrowser browser_;
     RawWarningDialog dialog_;
     TooltipArea logoHit_;

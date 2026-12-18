@@ -467,6 +467,8 @@ if(INFEKT_JUCE)
         src/gui/InfektLookAndFeel.h
         src/gui/Theme.cpp
         src/gui/Theme.h
+        src/gui/Meters.cpp
+        src/gui/Meters.h
         src/gui/ui_layout.h
         src/gui/LayoutEngine.cpp
         src/gui/LayoutEngine.h

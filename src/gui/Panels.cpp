@@ -449,6 +449,21 @@ void StateSection::paintBody(juce::Graphics& g)
     }
 }
 
+/* ------------------------------------------------------------ OutputSection */
+
+OutputSection::OutputSection(ControlContext& context, int section)
+    : SectionPanel(context, section)
+{
+    addAndMakeVisible(meter_);
+}
+
+void OutputSection::layoutBody()
+{
+    const auto b = body();
+    const int h = 12;
+    meter_.setBounds(b.getX(), b.getBottom() - h - 1, b.getWidth(), h);
+}
+
 /* ------------------------------------------------------------ DefaultsSection */
 
 DefaultsSection::DefaultsSection(ControlContext& context, int section,
@@ -551,6 +566,9 @@ std::unique_ptr<SectionPanel> makeSection(ControlContext& context, int section,
                                           std::function<void(const juce::String&)> setPatchName,
                                           SectionActions actions)
 {
+    if (std::strcmp(ui::kSections[section].title, "OUTPUT") == 0)
+        return std::make_unique<OutputSection>(context, section);
+
     switch (ui::kSections[section].kind) {
     case ui::Kind::matrix:
         return std::make_unique<MatrixSection>(context, section);

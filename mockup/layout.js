@@ -56,7 +56,14 @@ window.UI = {
   "mtx": "#3fc2b0",
   "fx": "#45b0e5",
   "arp": "#ee8a4a",
-  "sys": "#a3afc0"
+  "sys": "#a3afc0",
+  "meterTrack": "#0c1015",
+  "meterBorder": "#3c4652",
+  "meterGreen": "#3ddc84",
+  "meterYellow": "#f2d64b",
+  "meterAmber": "#ff9f2e",
+  "meterRed": "#ff4136",
+  "meterHold": "#e8eef6"
  },
  "metrics": {
   "canvasW": 1120,
