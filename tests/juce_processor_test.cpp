@@ -7,6 +7,7 @@
 #include "engine_host.h"
 #include "gui/AppSettings.h"
 #include "gui/BankImport.h"
+#include "gui/Controls.h"
 #include "gui/InfektEditor.h"
 #include "gui/PatchBrowser.h"
 #include "gui/ParamFormat.h"
@@ -129,6 +130,17 @@ juce::Component* findComponentWithID(juce::Component& root, const juce::String& 
         return &root;
     for (int i = 0; i < root.getNumChildComponents(); ++i)
         if (auto* found = findComponentWithID(*root.getChildComponent(i), id))
+            return found;
+    return nullptr;
+}
+
+infekt::gui::ParamControl* findParamControl(juce::Component& root, const juce::String& id)
+{
+    if (auto* control = dynamic_cast<infekt::gui::ParamControl*>(&root))
+        if (juce::String(control->spec().id) == id)
+            return control;
+    for (int i = 0; i < root.getNumChildComponents(); ++i)
+        if (auto* found = findParamControl(*root.getChildComponent(i), id))
             return found;
     return nullptr;
 }
@@ -1426,6 +1438,37 @@ int main()
             check(infektEditor->currentPage() == page, "page selection");
             check(snapshot(kPages[page], 1120, 620), "page snapshot");
         }
+
+        /* context muting follows the newly selected mode, and controls that
+         * still act are not dimmed (SEND in OFF, CLOCK in reverb modes) */
+        auto* timeControl = findParamControl(*editor, "p114");
+        auto* clockControl = findParamControl(*editor, "p148");
+        auto* sendControl = findParamControl(*editor, "p113");
+        auto* shimmerControl = findParamControl(*editor, "s0");
+        auto* reverbFullControl = findParamControl(*editor, "reverbFull");
+        check(timeControl && clockControl && sendControl && shimmerControl && reverbFullControl,
+              "found FX controls for muting checks");
+        auto alphaIs = [](infekt::gui::ParamControl* c, float expected) {
+            return c != nullptr && std::abs(c->getAlpha() - expected) < 0.01f;
+        };
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(0.0f);
+        check(alphaIs(timeControl, 0.35f) && alphaIs(clockControl, 0.35f)
+                  && alphaIs(sendControl, 1.0f) && alphaIs(shimmerControl, 0.35f)
+                  && alphaIs(reverbFullControl, 0.35f),
+              "FX OFF mutes the sleeping controls; SEND stays live");
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(1.0f / 127.0f);
+        check(alphaIs(timeControl, 1.0f) && alphaIs(clockControl, 1.0f)
+                  && alphaIs(sendControl, 1.0f) && alphaIs(shimmerControl, 0.35f),
+              "switching to DELAY unmutes delay controls immediately");
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(2.0f / 127.0f);
+        check(alphaIs(timeControl, 1.0f) && alphaIs(clockControl, 1.0f)
+                  && alphaIs(shimmerControl, 1.0f) && alphaIs(reverbFullControl, 1.0f),
+              "switching to REVERB unmutes reverb/shimmer controls and the pre-delay clock");
+        if (auto* p112 = processor.parameters().getParameter("p112"))
+            p112->setValueNotifyingHost(0.0f);
 
         /* the delay / reverb slot: p118 is the LFO SHAPE combo in a delay
          * mode and the DAMPING knob in a reverb mode */

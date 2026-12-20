@@ -4,6 +4,7 @@
 #include "engine_host.h"
 #include "init_patch.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -434,6 +435,74 @@ bool limiterToggleTransition()
     return ok;
 }
 
+bool hostTempoCallSizeIndependent()
+{
+    /* A clocked delay under host tempo: the engine's 1 s clock watchdog
+     * must not drop the host clock after the first second, and the tempo
+     * must apply to every 128-frame engine block even inside a larger host
+     * call. Compare 128-frame calls against 512-frame calls beyond 1 s. */
+    uint8_t patch[256];
+    std::memcpy(patch, INIT_PATCH, 256);
+    patch[112] = 1;    /* DELAY */
+    patch[148] = 5;    /* CLOCK 1/4 */
+    patch[144] = 57;   /* patch tempo 120 */
+    patch[113] = 100;  /* SEND */
+    patch[115] = 70;   /* FEEDBACK */
+    patch[116] = 30;   /* RATE */
+    patch[117] = 20;   /* DEPTH */
+    patch[118] = 0;    /* SHAPE */
+    patch[119] = 64;   /* COLOUR */
+
+    constexpr int kBlocksTotal = 1280;   /* 163840 frames (~3.7 s), > 1 s */
+    constexpr int kFramesTotal = kBlocksTotal * kBlock;
+    std::vector<float> smallL(kFramesTotal), smallR(kFramesTotal);
+    std::vector<float> bigL(kFramesTotal), bigR(kFramesTotal);
+    std::vector<float> offL(kFramesTotal), offR(kFramesTotal);
+
+    EngineHost small;
+    small.prepare(44100.0);
+    small.setPatch(patch);
+    small.setHostTempo(150.0, true);
+    small.midi(0x90, 60, 100);
+    for (int off = 0; off < kFramesTotal; off += kBlock) {
+        small.process(nullptr, nullptr, smallL.data() + off, smallR.data() + off,
+                      kBlock, nullptr, 0);
+    }
+
+    EngineHost big;
+    big.prepare(44100.0);
+    big.setPatch(patch);
+    big.setHostTempo(150.0, true);
+    big.midi(0x90, 60, 100);
+    float bl[512], br[512];
+    for (int off = 0; off < kFramesTotal; off += 512) {
+        const int n = std::min(512, kFramesTotal - off);
+        big.process(nullptr, nullptr, bl, br, n, nullptr, 0);
+        std::memcpy(bigL.data() + off, bl, static_cast<std::size_t>(n) * sizeof(float));
+        std::memcpy(bigR.data() + off, br, static_cast<std::size_t>(n) * sizeof(float));
+    }
+
+    EngineHost off;
+    off.prepare(44100.0);
+    off.setPatch(patch);
+    off.setHostTempo(150.0, false);
+    off.midi(0x90, 60, 100);
+    for (int at = 0; at < kFramesTotal; at += 512) {
+        const int n = std::min(512, kFramesTotal - at);
+        off.process(nullptr, nullptr, offL.data() + at, offR.data() + at, n, nullptr, 0);
+    }
+
+    const bool sameCalls = std::memcmp(smallL.data(), bigL.data(),
+                                       static_cast<std::size_t>(kFramesTotal) * sizeof(float)) == 0
+                        && std::memcmp(smallR.data(), bigR.data(),
+                                       static_cast<std::size_t>(kFramesTotal) * sizeof(float)) == 0;
+    const bool hostTempoMatters = std::memcmp(bigL.data(), offL.data(),
+                                              static_cast<std::size_t>(kFramesTotal) * sizeof(float)) != 0;
+    std::printf("host tempo call-size independence: %s, tempo audible: %s\n",
+                sameCalls ? "ok" : "bad", hostTempoMatters ? "yes" : "no");
+    return sameCalls && hostTempoMatters;
+}
+
 } // namespace
 
 int main()
@@ -493,6 +562,7 @@ int main()
     }
 
     sy_all_off(ref.get());
+    ok &= hostTempoCallSizeIndependent();
     ok &= loudChordUnclippedAndMetered();
     ok &= hostRateMeterIncludesResamplerOvershoot();
     ok &= partVolumeDecoupled();

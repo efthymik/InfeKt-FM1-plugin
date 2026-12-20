@@ -409,6 +409,7 @@ void EngineHost::applyHostTempo()
     if (!active || !std::isfinite(bpm) || bpm < kMinHostBpm || bpm > kMaxHostBpm) {
         if (lastHostTempoActive_) {
             synth_->xclk_on = 0;
+            synth_->xclk_per = 0.f;
             synth_->xclk_pw = 0.f;
             lastHostTempoActive_ = false;
         }
@@ -421,6 +422,12 @@ void EngineHost::applyHostTempo()
     synth_->xclk_per = framesPerTick;
     synth_->xclk_arp = framesPerTick;
     synth_->xclk_pw = framesPerTick;
+    /* The engine's own clock watchdog counts frames since the last tick and
+     * drops xclk_on after a second; the host clock has no ticks, so keep its
+     * frame counter clear. Without this, after a second of runtime every
+     * engine block after the first in a multi-block host call fell back to
+     * the patch tempo, making a clocked delay's time jump between tempos. */
+    synth_->xclk_frames = 0.f;
     synth_->xclk_ul = 1;
     lastHostTempoActive_ = true;
 }
@@ -632,7 +639,6 @@ void EngineHost::process(const float* inL, const float* inR,
     applyPendingPatch();
     applyPendingParams();
     applyPendingSwitches();
-    applyHostTempo();
 
     /* Sample the limiter switch at the block boundary.  If the last block was
      * silent there is nothing to click against, so enabling starts at full
@@ -739,6 +745,7 @@ void EngineHost::processDirect(const float* inL, const float* inR,
             /* The last completed 128 input frames go with this block: one
              * block's latency, as the host is told. Without the input bus the
              * part's input is silence (a null pointer, the engine's own skip). */
+            applyHostTempo();
             sy_render(synth_.get(), fifoL_, fifoR_,
                       input ? inBlockL_ : nullptr, input ? inBlockR_ : nullptr);
             fifoRead_ = 0;
@@ -827,6 +834,7 @@ void EngineHost::processConverted(const float* inL, const float* inR,
                 handleEvent(events[ev]);
                 ++ev;
             }
+            applyHostTempo();
             sy_render(synth_.get(), blockL_, blockR_,
                       input ? inBlockL_ : nullptr, input ? inBlockR_ : nullptr);
             outRs_.push(blockL_, blockR_, kBlock);

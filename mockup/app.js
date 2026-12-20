@@ -200,12 +200,12 @@ const ctxControls = [];
  * TAIL): with the FX mode selector OFF everything mutes — the MODE selector
  * too, as a muted state it stays clickable — and the delay clock only speaks
  * in the delay mode. */
-const FX_OFF_MUTE = new Set(["p113", "p114", "p115", "p116", "p117", "p118", "p119", "p148", "reverbFull"]);
+const FX_OFF_MUTE = new Set(["p114", "p115", "p116", "p117", "p118", "p119", "reverbFull"]);
 function ctxOffFor(c) {
   if (c.id === "p112") return () => state.p112 === 0;        /* the FX switch reads as off */
   if (c.ctx === "reverb") return () => !isReverb();
   if (c.ctx) return () => isReverb();
-  if (c.id === "p148") return () => state.p112 !== 1;        /* delay clock */
+  if (c.id === "p148") return () => state.p112 === 0;        /* delay clock / reverb pre-delay clock */
   if (FX_OFF_MUTE.has(c.id)) return () => state.p112 === 0;  /* asleep while the FX is off */
   return null;
 }

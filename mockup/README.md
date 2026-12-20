@@ -54,8 +54,10 @@ overrides the shared theme at runtime.
 - **FX context muting** (`ctxOffFor()` + `FX_OFF_MUTE` in
   `app.js`/`app-alt.js`/`app-alt-red.js`): when the FX mode (`p112`) is `OFF`,
   every control in `DELAY / REVERB` and `SHIMMER` mutes — including the MODE
-  selector, which stays clickable at reduced opacity — and `CLOCK` (`p148`) is
-  live only in the delay mode. Muted controls are grayed out
+  selector, which stays clickable at reduced opacity — except `SEND` (`p113`),
+  which still takes the dry signal down, and `CLOCK` (`p148`), which is live in
+  delay modes and as the reverb pre-delay clock in reverb modes (muted only
+  when OFF). Muted controls are grayed out
   (`.ctl.off { opacity: .35; filter: grayscale(.7); }`), value arcs included.
   Panels keep their normal face; only controls mute.
 

@@ -33,10 +33,12 @@ bool isSegmentedId(const juce::String& id)
 
 /* The shared layout only flags the reverb context. These are the delay/reverb
  * controls that sleep while the FX mode selector is OFF. */
+/* SEND (p113) stays live even in FX mode OFF (it still takes the dry
+ * down); the rest sleep while the FX is off. */
 bool isFxOffMuted(const juce::String& id)
 {
-    return id == "p113" || id == "p114" || id == "p115" || id == "p116"
-        || id == "p117" || id == "p118" || id == "p119" || id == "reverbFull";
+    return id == "p114" || id == "p115" || id == "p116" || id == "p117"
+        || id == "p118" || id == "p119" || id == "reverbFull";
 }
 
 juce::String patternLabel(int v)
@@ -148,15 +150,17 @@ void ParamControl::refresh()
     bool muted = false;
     const juce::String id(spec_.id);
     int fx = -1;
-    if (auto* raw = context_.state.getRawParameterValue("p112"))
-        fx = static_cast<int>(std::lround(raw->load()));
+    /* Read the parameter itself: inside a ParameterAttachment callback the
+     * APVTS raw-value atomic still holds the previous value (its adapter runs
+     * after the editor's listeners), which dimmed the new mode's controls. */
+    if (auto* param = context_.state.getParameter("p112"))
+        fx = static_cast<int>(std::lround(
+            param->convertFrom0to1(param->getValue())));
 
     if (fx >= 0) {
         const bool rev = fx >= 2 && fx <= 4;
-        if (id == "p112")
-            muted = fx == 0;
-        else if (id == "p148")
-            muted = fx != 1;
+        if (id == "p112" || id == "p148")
+            muted = fx == 0;   /* (p148 also sets the reverb pre-delay clock) */
         else if (fx == 0 && isFxOffMuted(id))
             muted = true;
         else if (spec_.ctx == ui::Ctx::reverb && !rev)
