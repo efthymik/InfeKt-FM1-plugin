@@ -479,6 +479,10 @@ private:
                 g.setColour(fill);
                 g.fillRoundedRectangle(r, 3.0f);
             }
+            if (on) {
+                g.setColour(colour(palette().accent));
+                g.drawRoundedRectangle(r.reduced(0.5f), 3.0f, 1.0f);
+            }
             return;
         }
 
@@ -500,24 +504,23 @@ private:
         g.drawRoundedRectangle(rr, 2.0f, 1.0f);
     }
 
-    void drawTactileToggle(juce::Graphics& g, juce::ToggleButton& b, bool highlighted)
+    void drawTactileToggle(juce::Graphics& g, juce::ToggleButton& b, bool)
     {
         const auto r = b.getLocalBounds().toFloat().reduced(0.5f);
         g.setColour(colour(palette().led));
         g.fillRoundedRectangle(r, 2.0f);
         g.setColour(juce::Colours::white.withAlpha(0.05f));
         g.fillRect(r.getX() + 1.0f, r.getY() + 1.0f, r.getWidth() - 2.0f, 1.0f);
-        g.setColour(colour(highlighted ? palette().knobRimHot : palette().buttonLine));
+        g.setColour(colour(palette().buttonLine));
         g.drawRoundedRectangle(r, 2.0f, 1.0f);
 
-        const bool on = b.getToggleState();
-        const auto bar = juce::Rectangle<float>(20.0f, 6.0f).withCentre(r.getCentre());
-        if (on) {
-            g.setColour(colour(palette().accent).withAlpha(0.45f));
-            g.fillRoundedRectangle(bar.expanded(1.5f), 3.0f);
+        if (b.getToggleState()) {
+            const auto bar = juce::Rectangle<float>(20.0f, 4.0f).withCentre(r.getCentre());
+            g.setColour(colour(palette().accent).withAlpha(0.35f));
+            g.fillRoundedRectangle(bar.expanded(1.0f), 3.0f);
+            g.setColour(colour(palette().accent));
+            g.fillRoundedRectangle(bar, 2.0f);
         }
-        g.setColour(colour(on ? palette().accent : palette().ledOff));
-        g.fillRoundedRectangle(bar, 2.0f);
     }
 
     void drawTactileCombo(juce::Graphics& g, int width, int height, juce::ComboBox& box)

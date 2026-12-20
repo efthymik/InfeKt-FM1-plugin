@@ -604,12 +604,15 @@ void SegmentedControl::paint(juce::Graphics& g)
 
         const bool on = i == selected;
         const bool hovered = i == hoverIndex_;
-        if (isTactileSkin() && !on) {
-            g.setColour(LF::colour(palette().button));
-            g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(hovered ? palette().accent : palette().buttonLine));
-            g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-            g.setColour(LF::colour(hovered ? palette().title : palette().label));
+        if (isTactileSkin()) {
+            /* tactile buttons: sharp charcoal key, selected = accent ring only */
+            g.setColour(juce::Colour(0xff26292eu));
+            g.fillRect(cell);
+            g.setColour(juce::Colours::white.withAlpha(0.05f));
+            g.fillRect(cell.getX() + 1, cell.getY() + 1, cell.getWidth() - 2, 1);
+            g.setColour(LF::colour(on ? palette().accent : palette().buttonLine));
+            g.drawRect(cell, 1);
+            g.setColour(juce::Colour(on ? 0xffffffffu : 0xffb4bdc8u));
         } else if (on) {
             /* pressed / selected: the flat button style in every skin (no outer
              * wireframe or glow, accent fill and accent border) */

@@ -701,9 +701,15 @@ function control(c, x, y, w, h, small) {
     if (ri >= 0) on("r" + ri, () => redraw());
   } else {
     const btn = box("led", Math.round((w - M.ledW) / 2), 14, M.ledW, M.ledH, root, "button");
-    const bar = box("", 9, 6, 20, 6, btn);
+    const bar = box("", 9, 7, 20, 4, btn);
     bar.style.borderRadius = "2px";
-    redraw = () => { bar.style.background = state[c.id] ? T.accent : T.ledOff; relabel(); };
+    redraw = () => {
+      const lit = !!state[c.id];
+      btn.classList.toggle("on", lit);
+      bar.style.background = lit ? T.accent : "transparent";
+      bar.style.boxShadow = lit ? `0 0 3px color-mix(in srgb, ${T.accent} 55%, transparent)` : "none";
+      relabel();
+    };
     btn.addEventListener("click", () => { set(c.id, state[c.id] ? 0 : 1); showParam(c); });
   }
   root.addEventListener("mouseenter", () => { hot = true; redraw(); showParam(c); });
@@ -784,9 +790,9 @@ function defaultsPanel(body) {
        { size: M.fHint, weight: 500, color: T.hint, track: 0.03 });
   const rx = bx + Math.round(bw * 0.52);
   const toggle = box("led", rx, by + 12, M.ledW, M.ledH, canvas, "button");
-  const bar = box("", 9, 6, 20, 6, toggle);
+  const bar = box("", 9, 7, 20, 4, toggle);
   bar.style.borderRadius = "2px";
-  bar.style.background = T.ledOff;
+  bar.style.background = "transparent";
   text("SHOW RAW PATCH BYTES", rx + M.ledW + 10, by + 11, 220, 20,
        { size: M.fInfo, color: T.label, track: 0.04 });
   text("PRESERVED IN THE PATCH; THE RAW PAGE IS HIDDEN BY DEFAULT.",
@@ -798,8 +804,9 @@ function defaultsPanel(body) {
   let on = false;
   toggle.onclick = () => {
     on = !on;
-    bar.style.background = on ? T.accent : T.ledOff;
-    bar.style.boxShadow = on ? "0 0 5px rgba(74,168,240,.45), inset 0 1px 0 rgba(255,255,255,.25)" : "inset 0 1px 1px rgba(0,0,0,.25)";
+    toggle.classList.toggle("on", on);
+    bar.style.background = on ? T.accent : "transparent";
+    bar.style.boxShadow = on ? `0 0 3px color-mix(in srgb, ${T.accent} 55%, transparent)` : "none";
     if (window.__setRawPage) window.__setRawPage(on);
   };
 }
