@@ -609,14 +609,40 @@ void SegmentedControl::paint(juce::Graphics& g)
         const bool on = i == selected;
         const bool hovered = i == hoverIndex_;
         if (isTactileSkin()) {
-            /* tactile buttons: sharp charcoal key, selected = accent ring only */
-            g.setColour(juce::Colour(0xff26292eu));
-            g.fillRect(cell);
-            g.setColour(juce::Colours::white.withAlpha(0.05f));
-            g.fillRect(cell.getX() + 1, cell.getY() + 1, cell.getWidth() - 2, 1);
-            g.setColour(LF::colour(on ? palette().accent : palette().buttonLine));
-            g.drawRect(cell, 1);
-            g.setColour(juce::Colour(on ? 0xffffffffu : 0xffb4bdc8u));
+            /* tactile buttons: sharp charcoal key; selected = lit pressed cap
+             * (accent-tinted gradient, inset shading, no border ring) */
+            if (on) {
+                const auto accent = LF::colour(palette().accent);
+                const auto top = juce::Colour(0xff2d3239u).interpolatedWith(accent, 0.30f);
+                const auto bottom = juce::Colour(0xff23272cu).interpolatedWith(accent, 0.15f);
+                g.setGradientFill(juce::ColourGradient(
+                    top, 0.0f, static_cast<float>(cell.getY()),
+                    bottom, 0.0f, static_cast<float>(cell.getBottom()), false));
+                g.fillRect(cell);
+                const juce::ColourGradient shade(
+                    juce::Colours::black.withAlpha(0.45f), 0.0f,
+                    static_cast<float>(cell.getY() + 1),
+                    juce::Colours::transparentBlack, 0.0f,
+                    static_cast<float>(cell.getY() + 4), false);
+                g.setGradientFill(shade);
+                g.fillRect(cell.getX() + 1, cell.getY() + 1,
+                           cell.getWidth() - 2, 3);
+                g.setColour(juce::Colours::white.withAlpha(0.08f));
+                g.fillRect(cell.getX() + 1, cell.getBottom() - 2,
+                           cell.getWidth() - 2, 1);
+                g.setColour(LF::colour(palette().buttonLine));
+                g.drawRect(cell, 1);
+                g.setColour(juce::Colours::white);
+            } else {
+                g.setColour(juce::Colour(0xff26292eu));
+                g.fillRect(cell);
+                g.setColour(juce::Colours::white.withAlpha(0.05f));
+                g.fillRect(cell.getX() + 1, cell.getY() + 1,
+                           cell.getWidth() - 2, 1);
+                g.setColour(LF::colour(palette().buttonLine));
+                g.drawRect(cell, 1);
+                g.setColour(juce::Colour(0xffb4bdc8u));
+            }
         } else if (on) {
             /* pressed / selected: the flat button style in every skin (no outer
              * wireframe or glow, accent fill and accent border) */

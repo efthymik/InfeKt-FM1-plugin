@@ -471,17 +471,25 @@ private:
         auto r = b.getLocalBounds().toFloat();
         if (static_cast<bool>(b.getProperties()["tab"])) {
             const bool on = b.getToggleState();
-            if (on || highlighted) {
-                auto fill = colour(on ? palette().tabOn
-                                      : palette().tabOn.withAlpha(0.70f));
+            if (on) {
+                const auto accent = colour(palette().accent);
+                const auto top = colour(0xff363c45u).interpolatedWith(accent, 0.22f);
+                const auto bottom = colour(0xff2b3038u).interpolatedWith(accent, 0.11f);
+                auto fill = down ? bottom.darker(0.04f) : bottom;
+                g.setGradientFill(juce::ColourGradient(
+                    top, 0.0f, r.getY(), fill, 0.0f, r.getBottom(), false));
+                g.fillRoundedRectangle(r, 3.0f);
+                g.setColour(juce::Colours::white.withAlpha(0.10f));
+                g.fillRect(r.getX() + 3.0f, r.getY() + 1.0f, r.getWidth() - 6.0f, 1.0f);
+                g.setColour(juce::Colours::black.withAlpha(0.30f));
+                g.fillRect(r.getX() + 3.0f, r.getBottom() - 2.0f,
+                           r.getWidth() - 6.0f, 1.0f);
+            } else if (highlighted) {
+                auto fill = colour(palette().tabOn).withAlpha(0.70f);
                 if (down)
                     fill = fill.darker(0.06f);
                 g.setColour(fill);
                 g.fillRoundedRectangle(r, 3.0f);
-            }
-            if (on) {
-                g.setColour(colour(palette().accent));
-                g.drawRoundedRectangle(r.reduced(0.5f), 3.0f, 1.0f);
             }
             return;
         }
