@@ -17,7 +17,8 @@ namespace infekt {
 
 class InfektJuceProcessor final : public juce::AudioProcessor,
                                   private juce::AudioProcessorValueTreeState::Listener,
-                                  private juce::Timer {
+                                  private juce::Timer,
+                                  private juce::AsyncUpdater {
 public:
     static constexpr int8_t kSourceNone = -1;
     static constexpr int8_t kSourceFactoryA = 0;
@@ -93,6 +94,9 @@ private:
 
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void timerCallback() override;
+    void handleAsyncUpdate() override;
+    void updateReportedLatency();
+    bool reportedLatencyForLimiter() const;
     void applyShimmer();
     void applyRoutes();
     void setIntParameter(const juce::String& id, int value);

@@ -147,7 +147,8 @@ InfektJuceProcessor::createLayout()
     layout.add(std::make_unique<AudioParameterBool>(
         ParameterID{"filterSmooth", 1}, "Filter Smooth", settings.filterSmoothDefault));
     layout.add(std::make_unique<AudioParameterBool>(
-        ParameterID{"limiter", 1}, "Limiter", settings.limiterDefault));
+        ParameterID{"limiter", 1}, "Limiter", settings.limiterDefault,
+        AudioParameterBoolAttributes().withAutomatable(false)));
     layout.add(std::make_unique<AudioParameterInt>(
         ParameterID{"maxVoices", 1}, "Max Voices", 1, 128, 32));
     layout.add(std::make_unique<AudioParameterChoice>(
@@ -175,7 +176,7 @@ InfektJuceProcessor::InfektJuceProcessor()
     host_.setOscClean(getBoolParameter("oscClean"));
     host_.setFilterSmooth(getBoolParameter("filterSmooth"));
     host_.setLimiter(getBoolParameter("limiter"));
-    setLatencySamples(host_.latencyFrames());
+    updateReportedLatency();
 
     for (int i = 0; i < 8; ++i)
         shimmer_[static_cast<std::size_t>(i)].store(kShimDefaults[i]);
@@ -235,7 +236,7 @@ void InfektJuceProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock
     host_.setFilterSmooth(getBoolParameter("filterSmooth"));
     host_.setLimiter(getBoolParameter("limiter"));
     host_.prepare(sampleRate);
-    setLatencySamples(host_.latencyFrames());
+    updateReportedLatency();
 }
 
 void InfektJuceProcessor::releaseResources()
@@ -370,13 +371,15 @@ void InfektJuceProcessor::parameterChanged(const juce::String& parameterID,
         host_.setFilterSmooth(newValue > 0.5f);
     } else if (parameterID == "limiter") {
         host_.setLimiter(newValue > 0.5f);
+        /* Not automatable, so normally the message thread; guard anyway. */
+        updateReportedLatency();
     } else if (parameterID == "maxVoices") {
         host_.setMaxVoices(maxVoicesValue());
     } else if (parameterID == "resampler") {
         /* (not automatable: the message thread; the engine applies it at its
          * next block) */
         host_.setResampling(resamplingValue());
-        setLatencySamples(EngineHost::latencyFor(host_.hostRate(), resamplingValue()));
+        updateReportedLatency();
     } else if (parameterID == "hostBpm") {
         hostBpmSync_.store(newValue > 0.5f, std::memory_order_relaxed);
     } else if (parameterID == "bypass") {
@@ -577,10 +580,34 @@ void InfektJuceProcessor::setStateInformation(const void* data, int sizeInBytes)
     const int rs = juce::jlimit(0, 3, static_cast<int>(state.globals[4]));
     setIntParameter("resampler", rs);
     host_.setResampling(rs);
-    setLatencySamples(EngineHost::latencyFor(host_.hostRate(), rs));
     setBoolParameter("hostBpm", state.globals[5] != 0);
     setBoolParameter("limiter", state.globals[6] != 0);
     setBoolParameter("bypass", state.bypass != 0);
+    updateReportedLatency();
+}
+
+bool InfektJuceProcessor::reportedLatencyForLimiter() const
+{
+    return getBoolParameter("limiter");
+}
+
+void InfektJuceProcessor::updateReportedLatency()
+{
+    const int latency = EngineHost::latencyFor(
+        host_.hostRate(), resamplingValue(), reportedLatencyForLimiter());
+    if (latency == getLatencySamples())
+        return;
+    /* (a host can set a parameter off the message thread) */
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        setLatencySamples(latency);
+    else
+        triggerAsyncUpdate();
+}
+
+void InfektJuceProcessor::handleAsyncUpdate()
+{
+    setLatencySamples(EngineHost::latencyFor(
+        host_.hostRate(), resamplingValue(), reportedLatencyForLimiter()));
 }
 
 bool InfektJuceProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const

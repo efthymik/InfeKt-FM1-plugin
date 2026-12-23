@@ -344,9 +344,10 @@ bool limiterStereoLinked()
     bool bothChannels = false;
     bool limited = false;
     double worst = 0.0;
-    for (int i = 0; i < kFrames; ++i) {
-        const float dl = dryL[static_cast<std::size_t>(i)];
-        const float dr = dryR[static_cast<std::size_t>(i)];
+    const int lookahead = infekt::EngineHost::lookaheadFrames(44100.0);
+    for (int i = lookahead; i < kFrames; ++i) {
+        const float dl = dryL[static_cast<std::size_t>(i - lookahead)];
+        const float dr = dryR[static_cast<std::size_t>(i - lookahead)];
         const float wl = wetL[static_cast<std::size_t>(i)];
         const float wr = wetR[static_cast<std::size_t>(i)];
         if (std::fabs(dl) > 1.0f || std::fabs(dr) > 1.0f)

@@ -21,9 +21,10 @@ bool usableHostRate(double rate)
 constexpr double kMinHostBpm = 1.0;
 constexpr double kMaxHostBpm = 1000.0;
 
-/* Fixed output-limiter constants: -0.3 dBFS ceiling, 3 dB soft knee, 1.5 ms
- * hold, 100 ms release and a 5 ms on/off crossfade. */
-constexpr double kLimiterHoldSeconds = 0.0015;
+/* Fixed output-limiter constants: -0.3 dBFS ceiling, 3 dB soft knee, 1.3 ms
+ * look-ahead (capped at 1.5 ms), 100 ms release and a 5 ms on/off crossfade. */
+constexpr double kLimiterLookaheadSeconds = 0.0013;
+constexpr double kLimiterMaxLookaheadSeconds = 0.0015;
 constexpr double kLimiterReleaseSeconds = 0.100;
 constexpr double kLimiterFadeSeconds = 0.005;
 constexpr float kLimiterCeiling = 0.9660508632659912f;
@@ -75,19 +76,32 @@ EngineHost::~EngineHost()
     synth_.reset();
 }
 
-int EngineHost::latencyFor(double hostRate, int resampling)
+int EngineHost::lookaheadFrames(double hostRate)
 {
     if (!usableHostRate(hostRate))
         hostRate = kHardwareRate;
-    if (resampling <= kResamplerOff || hostRate == kHardwareRate)
-        return kBlock;
-    /* the input waits for the input resampler's look-ahead (host frames) and
-     * one engine block; the output resampler renders its look-ahead (engine
-     * frames) ahead of the output */
-    const SincDesign out = designSinc(kHardwareRate, hostRate, resampling);
-    const SincDesign in = designSinc(hostRate, kHardwareRate, resampling);
-    const double frames = (kBlock + out.half) * (hostRate / kHardwareRate) + in.half;
-    return static_cast<int>(std::lround(frames));
+    const int wanted = static_cast<int>(std::lround(hostRate * kLimiterLookaheadSeconds));
+    const int cap = static_cast<int>(std::floor(hostRate * kLimiterMaxLookaheadSeconds));
+    const int frames = std::min(wanted, cap);
+    return std::max(1, std::min(frames, kMaxLookaheadFrames));
+}
+
+int EngineHost::latencyFor(double hostRate, int resampling, bool limiterEnabled)
+{
+    if (!usableHostRate(hostRate))
+        hostRate = kHardwareRate;
+    const int base = [&]() {
+        if (resampling <= kResamplerOff || hostRate == kHardwareRate)
+            return kBlock;
+        /* the input waits for the input resampler's look-ahead (host frames)
+         * and one engine block; the output resampler renders its look-ahead
+         * (engine frames) ahead of the output */
+        const SincDesign out = designSinc(kHardwareRate, hostRate, resampling);
+        const SincDesign in = designSinc(hostRate, kHardwareRate, resampling);
+        const double frames = (kBlock + out.half) * (hostRate / kHardwareRate) + in.half;
+        return static_cast<int>(std::lround(frames));
+    }();
+    return base + (limiterEnabled ? lookaheadFrames(hostRate) : 0);
 }
 
 void EngineHost::setResampling(int mode)
@@ -196,18 +210,21 @@ void EngineHost::initEngine()
 void EngineHost::resetLimiterState()
 {
     const double rate = hostRate_ > 0.0 ? hostRate_ : kHardwareRate;
-    limiterHoldFrames_ = static_cast<uint32_t>(std::max(
-        1L, std::lround(rate * kLimiterHoldSeconds)));
+    limiterDelayFrames_ = lookaheadFrames(rate);
+    limiterAttackStep_ = 1.0f / static_cast<float>(limiterDelayFrames_);
+    limiterHoldFrames_ = static_cast<uint32_t>(limiterDelayFrames_);
+    limiterHold_ = 0;
     limiterReleaseCoef_ = static_cast<float>(
         1.0 - std::exp(-1.0 / (rate * kLimiterReleaseSeconds)));
     limiterFadeStep_ = static_cast<float>(1.0 / (rate * kLimiterFadeSeconds));
     limiterTarget_ = limiter_.load(std::memory_order_relaxed);
-    /* A state restored before the first audio block starts at full strength;
-     * runtime toggles crossfade in processLimiterSample(). */
     limiterMix_ = limiterTarget_ ? 1.0f : 0.0f;
     limiterGain_ = 1.0f;
-    limiterHold_ = 0;
-    limiterHadSignal_ = false;
+    limiterDelayWrite_ = 0;
+    std::memset(limiterDelayL_, 0, sizeof limiterDelayL_);
+    std::memset(limiterDelayR_, 0, sizeof limiterDelayR_);
+    for (float& r : limiterReq_)
+        r = 1.0f;
 }
 
 void EngineHost::applyPendingResampling()
@@ -640,13 +657,7 @@ void EngineHost::process(const float* inL, const float* inR,
     applyPendingParams();
     applyPendingSwitches();
 
-    /* Sample the limiter switch at the block boundary.  If the last block was
-     * silent there is nothing to click against, so enabling starts at full
-     * strength (ceiling guaranteed from the first sample). */
     limiterTarget_ = limiter_.load(std::memory_order_relaxed);
-    if (limiterTarget_ && limiterMix_ < 1.0f && !limiterHadSignal_)
-        limiterMix_ = 1.0f;
-
     if (convert_)
         processConverted(inL, inR, outL, outR, frames, events, eventCount, input);
     else
@@ -655,11 +666,28 @@ void EngineHost::process(const float* inL, const float* inR,
 
 void EngineHost::processLimiterSample(float& l, float& r)
 {
-    if (!limiterTarget_ && limiterMix_ <= 0.0f)
-        return;   /* settled off: exact bypass, no processing */
-    const float dryL = l;
-    const float dryR = r;
-    const float p = std::fmax(std::fabs(dryL), std::fabs(dryR));
+    /* The delay ring is always fed so enabling starts with real history. */
+    const int ring = kMaxLookaheadFrames;
+    limiterDelayL_[limiterDelayWrite_] = l;
+    limiterDelayR_[limiterDelayWrite_] = r;
+    int read = limiterDelayWrite_ - limiterDelayFrames_;
+    if (read < 0)
+        read += ring;
+    const float delayedL = limiterDelayL_[read];
+    const float delayedR = limiterDelayR_[read];
+    if (++limiterDelayWrite_ == ring)
+        limiterDelayWrite_ = 0;
+    if (!limiterTarget_ && limiterMix_ <= 0.0f) {
+        /* settled off: exact bypass, no delay, no processing (keep the
+         * look-ahead requirement history neutral for the next enable) */
+        const int idx = limiterDelayWrite_ == 0
+                            ? kMaxLookaheadFrames - 1 : limiterDelayWrite_ - 1;
+        limiterReq_[idx] = 1.0f;
+        return;
+    }
+
+    /* Gain requirement for the input sample entering the look-ahead delay. */
+    const float p = std::fmax(std::fabs(l), std::fabs(r));
     float y = p;
     if (p > kLimiterThreshold) {
         y = kLimiterThreshold + kLimiterDelta
@@ -668,19 +696,31 @@ void EngineHost::processLimiterSample(float& l, float& r)
             y = kLimiterCeiling;
     }
     const float targetGain = p > 0.0f ? y / p : 1.0f;
-    if (targetGain < limiterGain_) {
-        limiterGain_ = targetGain;        /* immediate attack keeps the ceiling */
+    const int writeIdx = limiterDelayWrite_ == 0
+                             ? kMaxLookaheadFrames - 1 : limiterDelayWrite_ - 1;
+    limiterReq_[writeIdx] = targetGain;
+    /* The gain applied to the delayed sample must satisfy every requirement
+     * still inside the look-ahead window (the sample exiting now needs the
+     * oldest one; newer peaks start their ramp early). */
+    float windowMin = targetGain;
+    for (int j = 1; j <= limiterDelayFrames_; ++j) {
+        int idx = writeIdx - j;
+        if (idx < 0)
+            idx += kMaxLookaheadFrames;
+        windowMin = std::min(windowMin, limiterReq_[idx]);
+    }
+    if (windowMin < limiterGain_) {
+        /* Linear look-ahead attack: reaches any target within the delay. */
+        limiterGain_ = std::max(windowMin, limiterGain_ - limiterAttackStep_);
         limiterHold_ = limiterHoldFrames_;
     } else if (limiterHold_ > 0) {
         --limiterHold_;
     } else {
-        limiterGain_ += (targetGain - limiterGain_) * limiterReleaseCoef_;
+        limiterGain_ += (windowMin - limiterGain_) * limiterReleaseCoef_;
     }
-    if (limiterGain_ > targetGain)
-        limiterGain_ = targetGain;
 
-    float limitedL = dryL * limiterGain_;
-    float limitedR = dryR * limiterGain_;
+    float limitedL = delayedL * limiterGain_;
+    float limitedR = delayedR * limiterGain_;
     /* (guard the last float rounding step so the ceiling is never exceeded) */
     if (limitedL > kLimiterCeiling)
         limitedL = kLimiterCeiling;
@@ -690,6 +730,7 @@ void EngineHost::processLimiterSample(float& l, float& r)
         limitedR = kLimiterCeiling;
     else if (limitedR < -kLimiterCeiling)
         limitedR = -kLimiterCeiling;
+
     if (limiterTarget_) {
         limiterMix_ += limiterFadeStep_;
         if (limiterMix_ > 1.0f)
@@ -704,13 +745,12 @@ void EngineHost::processLimiterSample(float& l, float& r)
         r = limitedR;
     } else if (limiterMix_ <= 0.0f) {
         /* Settled off: exact bypass from the next sample on. */
-        l = dryL;
-        r = dryR;
+        l = l;
+        r = r;
         limiterGain_ = 1.0f;
-        limiterHold_ = 0;
     } else {
-        l = dryL + (limitedL - dryL) * limiterMix_;
-        r = dryR + (limitedR - dryR) * limiterMix_;
+        l = l + (limitedL - l) * limiterMix_;
+        r = r + (limitedR - r) * limiterMix_;
     }
 }
 
@@ -733,7 +773,6 @@ void EngineHost::processDirect(const float* inL, const float* inR,
     int ev = 0;
     float peakL = 0.0f;
     float peakR = 0.0f;
-    const bool bypassLimiter = !limiterTarget_ && limiterMix_ <= 0.0f;
 
     while (pos < frames) {
         while (ev < eventCount && events[ev].sampleOffset <= pos) {
@@ -761,35 +800,20 @@ void EngineHost::processDirect(const float* inL, const float* inR,
                 collectInput(inL ? inL[pos + i] : 0.0f, inR ? inR[pos + i] : 0.0f);
         }
         const int read = fifoRead_;
-        if (bypassLimiter) {
+        for (int i = 0; i < n; ++i) {
+            float l = fifoL_[read + i];
+            float r = fifoR_[read + i];
+            processLimiterSample(l, r);
             if (outL)
-                std::memcpy(outL + pos, fifoL_ + read, static_cast<std::size_t>(n) * sizeof(float));
+                outL[pos + i] = l;
             if (outR)
-                std::memcpy(outR + pos, fifoR_ + read, static_cast<std::size_t>(n) * sizeof(float));
-            for (int i = 0; i < n; ++i) {
-                const float l = std::fabs(fifoL_[read + i]);
-                const float r = std::fabs(fifoR_[read + i]);
-                if (l > peakL)
-                    peakL = l;
-                if (r > peakR)
-                    peakR = r;
-            }
-        } else {
-            for (int i = 0; i < n; ++i) {
-                float l = fifoL_[read + i];
-                float r = fifoR_[read + i];
-                processLimiterSample(l, r);
-                if (outL)
-                    outL[pos + i] = l;
-                if (outR)
-                    outR[pos + i] = r;
-                const float al = std::fabs(l);
-                const float ar = std::fabs(r);
-                if (al > peakL)
-                    peakL = al;
-                if (ar > peakR)
-                    peakR = ar;
-            }
+                outR[pos + i] = r;
+            const float al = std::fabs(l);
+            const float ar = std::fabs(r);
+            if (al > peakL)
+                peakL = al;
+            if (ar > peakR)
+                peakR = ar;
         }
         pos += n;
         fifoRead_ += n;
@@ -803,7 +827,6 @@ void EngineHost::processDirect(const float* inL, const float* inR,
         handleEvent(events[ev]);
         ++ev;
     }
-    limiterHadSignal_ = peakL > 0.0f || peakR > 0.0f;
     updateMeter(peakL, peakR, frames);
 }
 
@@ -818,7 +841,6 @@ void EngineHost::processConverted(const float* inL, const float* inR,
     int ev = 0;
     float peakL = 0.0f;
     float peakR = 0.0f;
-    const bool bypassLimiter = !limiterTarget_ && limiterMix_ <= 0.0f;
     for (int i = 0; i < frames; ++i) {
         if (input) {
             inRs_.push(inL ? inL[i] : 0.0f, inR ? inR[i] : 0.0f);
@@ -843,8 +865,7 @@ void EngineHost::processConverted(const float* inL, const float* inR,
 
         float l, r;
         outRs_.pull(l, r);
-        if (!bypassLimiter)
-            processLimiterSample(l, r);
+        processLimiterSample(l, r);
         const float al = std::fabs(l);
         const float ar = std::fabs(r);
         if (al > peakL)
@@ -861,7 +882,6 @@ void EngineHost::processConverted(const float* inL, const float* inR,
         handleEvent(events[ev]);
         ++ev;
     }
-    limiterHadSignal_ = peakL > 0.0f || peakR > 0.0f;
     updateMeter(peakL, peakR, frames);
 }
 

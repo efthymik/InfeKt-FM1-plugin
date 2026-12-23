@@ -821,7 +821,7 @@ After the EQ comes the **BOOST** stage (`BOOST` + `TUNE` on the DISTORTION / BOO
 
 > **NOTE** DRY is not an output switch. It attenuates the dry part of the send effects and the dry signal through the effects block. With a send up, turning DRY down gives you the wet signal only. Output level is VOLUME.
 
-**Output level, clipping and metering.** The plugin's signal path stays in floating point and never clips internally: there is no hard clip, soft clip, limiter, AGC, auto-normalisation or automatic gain reduction. Output can exceed ±1.0 (0 dBFS) in float; only the DAW master/bus or the audio device's DAC clips. `VOLUME` (patch byte 91) is the only user-facing level control; there is no PART VOL control.
+**Output level, clipping and metering.** The plugin's signal path stays in floating point and never clips internally: there is no hard clip, soft clip, AGC, auto-normalisation or automatic gain reduction. An optional output limiter is documented in §9.10. Output can exceed ±1.0 (0 dBFS) in float; only the DAW master/bus or the audio device's DAC clips. `VOLUME` (patch byte 91) is the only user-facing level control; there is no PART VOL control.
 
 Two passive meters show the true final output, measured at the host rate after the resampler:
 
@@ -832,9 +832,9 @@ Both use fixed semantic colours in every skin and colorway: green below about �
 
 ### 9.10 Optional output limiter
 
-`LIMITER` is an opt-in, automatable toggle in the ENGINE section on the ARP / SETTINGS page (the row with `HOST BPM`). It is a zero-latency, stereo-linked soft-knee peak limiter at the very end of the output path: after the resampler and before the passive output meters. It uses a fixed internal ceiling of about −0.3 dBFS with a 3 dB soft knee, a 1.5 ms hold and a 100 ms release. There is no ceiling control, no release control, no lookahead, no oversampling and no auto gain. Attack is immediate; an on/off crossfade of about 5 ms avoids clicks when the toggle is automated.
+`LIMITER` is an opt-in toggle in the ENGINE section on the ARP / SETTINGS page (the row with `HOST BPM`). It is a stereo-linked soft-knee peak limiter with a look-ahead at the very end of the output path: after the resampler and before the passive output meters. It uses a fixed internal ceiling of about −0.3 dBFS with a 3 dB soft knee, a 1.3 ms look-ahead (capped at 1.5 ms; 62 samples at 48 kHz), and a 100 ms release. There is no ceiling control, no release control, no oversampling and no auto gain. The gain ramps down smoothly across the look-ahead window, and an on/off crossfade of about 5 ms avoids clicks when the toggle is pressed. The toggle is a plugin control (not exposed for host automation); it is still saved with the project state.
 
-With the limiter on, the final output stays below the fixed ceiling. With it off, the limiter is bypassed exactly and the signal path is bit-identical to the unclipped path described above. The limiter is not a patch setting: it is never written into the 256 patch bytes or `.syx` files, and loading a patch never changes it. It is saved with the project state (a state saved before the limiter existed loads with it off). New instances take their starting value from `limiterDefault` in `settings.json` (built-in fallback `false`), and `SAVE DEFAULTS` stores it. The meters measure final output after the limiter, so with the limiter on they show the limited post-limiter level; nothing in the plugin still hard-clips, and the limiter is not a gain-reduction meter.
+The look-ahead delay is active only while the limiter is on, and the reported plugin latency follows it: when `LIMITER` is off the plugin reports its normal engine/resampler latency, and when on it reports that plus the look-ahead delay. The host is notified of the latency change when the toggle is pressed during playback. With the limiter on, the final output stays below the fixed ceiling once engaged. With it off, the limiter is bypassed exactly and the signal path is bit-identical to the unclipped path described above. The limiter is not a patch setting: it is never written into the 256 patch bytes or `.syx` files, and loading a patch never changes it. It is saved with the project state (a state saved before the limiter existed loads with it off). New instances take their starting value from `limiterDefault` in `settings.json` (built-in fallback `false`), and `SAVE DEFAULTS` stores it. The meters measure final output after the limiter, so with the limiter on they show the limited post-limiter level; nothing in the plugin still hard-clips, and the limiter is not a gain-reduction meter.
 
 ---
 
@@ -1094,7 +1094,7 @@ Ranges are as displayed. "Bipolar" means the display runs from −64 to +63 arou
 | REV FULL | on/off | on | full-rate reverb; new-instance default from `reverbFullDefault` |
 | OSC CLEAN | on/off | on | cleaner oscillator steps; new-instance default from `oscCleanDefault` |
 | FLT SMOOTH | on/off | on | glide on cutoff/resonance knob moves; new-instance default from `filterSmoothDefault` |
-| LIMITER | on/off | off | optional zero-latency output limiter; new-instance default from `limiterDefault`; saved with the project, not a patch setting |
+| LIMITER | on/off | off | optional look-ahead output limiter (on-demand latency/PDC); new-instance default from `limiterDefault`; saved with the project, not a patch setting |
 | BYPASS | on/off | off | |
 | MAX VOICES | 1 … 128 | 32 | 1 = mono |
 | SHIM ROUTE 1 … 12 | 0 / 1 / 2 | 0 | routes a matrix slot (1–9), an LFO assign (10–11) or LFO 3 (12) to shimmer AMOUNT (1) or MODULATION (2); see 9.6 |

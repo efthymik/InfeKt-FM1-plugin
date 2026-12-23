@@ -412,7 +412,20 @@ void testResamplingDefaultsAndState()
         check(p != nullptr, "limiter parameter exists");
         check(dynamic_cast<juce::AudioParameterBool*>(p) != nullptr,
               "limiter is a boolean parameter");
-        check(p != nullptr && p->isAutomatable(), "limiter parameter is automatable");
+        check(p != nullptr && !p->isAutomatable(),
+              "limiter parameter is not automatable (own GUI toggle)");
+
+        probe.prepareToPlay(48000.0, 128);
+        const int offLatency = probe.getLatencySamples();
+        const int lookahead = infekt::EngineHost::lookaheadFrames(48000.0);
+        if (auto* limiter = probe.parameters().getParameter("limiter"))
+            limiter->setValueNotifyingHost(1.0f);
+        check(probe.getLatencySamples() == offLatency + lookahead,
+              "limiter on reports the added look-ahead latency");
+        if (auto* limiter = probe.parameters().getParameter("limiter"))
+            limiter->setValueNotifyingHost(0.0f);
+        check(probe.getLatencySamples() == offLatency,
+              "limiter off returns to the base latency");
     }
     infekt::gui::paths::writeSettings({{"limiterDefault", true}});
     {

@@ -56,9 +56,15 @@ public:
     bool valid() const { return synth_ != nullptr; }
 
     /* The latency the host is told, in host frames: one engine block (the
-     * input reaches the engine a block late) plus the resamplers' look-ahead. */
-    static int latencyFor(double hostRate, int resampling);
-    int latencyFrames() const { return latencyFor(hostRate_, resampling()); }
+     * input reaches the engine a block late) plus the resamplers' look-ahead,
+     * and the output limiter's look-ahead while the limiter is on. */
+    static int lookaheadFrames(double hostRate);
+    static int latencyFor(double hostRate, int resampling, bool limiterEnabled = false);
+    int latencyFrames() const
+    {
+        return latencyFor(hostRate_, resampling(),
+                          limiter_.load(std::memory_order_relaxed));
+    }
 
     /* Allocates: call from the message / prepare thread, never while process()
      * runs. */
@@ -85,7 +91,8 @@ public:
     void setReverbFull(bool full);
     void setOscClean(bool clean);
     void setFilterSmooth(bool smooth);
-    /* Zero-latency output limiter, after the resampler and before the meter. */
+    /* Look-ahead peak limiter, after the resampler and before the meter.  Its
+     * look-ahead delay is only active while enabled (on-demand PDC). */
     void setLimiter(bool enabled);
     void setMaxVoices(int voices);
     int maxVoices() const { return maxVoices_.load(std::memory_order_relaxed); }
@@ -159,14 +166,20 @@ private:
     int lastMaxVoices_ = 32;
 
     /* output limiter state (audio thread only; the switch itself is atomic) */
+    static constexpr int kMaxLookaheadFrames = 1152;   /* 1.5 ms at 768 kHz */
     bool limiterTarget_ = false;
-    bool limiterHadSignal_ = false;
     float limiterMix_ = 0.0f;
     float limiterGain_ = 1.0f;
     uint32_t limiterHold_ = 0;
-    uint32_t limiterHoldFrames_ = 66;
+    uint32_t limiterHoldFrames_ = 57;
+    float limiterAttackStep_ = 1.0f;
     float limiterReleaseCoef_ = 0.0f;
     float limiterFadeStep_ = 0.0f;
+    int limiterDelayFrames_ = 0;
+    int limiterDelayWrite_ = 0;
+    float limiterDelayL_[kMaxLookaheadFrames]{};
+    float limiterDelayR_[kMaxLookaheadFrames]{};
+    float limiterReq_[kMaxLookaheadFrames]{};
     std::atomic<double> hostTempo_{0.0};
     std::atomic<bool> hostTempoActive_{false};
     bool lastHostTempoActive_ = false;
