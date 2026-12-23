@@ -106,6 +106,20 @@ public:
     juce::Font getLabelFont(juce::Label&) override { return font(ui::metrics::fInfo, medium); }
     juce::Font getComboBoxFont(juce::ComboBox&) override { return font(ui::metrics::fCombo); }
     juce::Font getPopupMenuFont() override { return font(12.5f, medium); }
+
+    /* Compact list rows and up to three columns for long lists (the 62-wave
+     * selectors), so a dropdown does not become a screen-tall scroll strip. */
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box,
+                                                            juce::Label&) override
+    {
+        return juce::PopupMenu::Options()
+            .withTargetComponent(&box)
+            .withItemThatMustBeVisible(box.getSelectedId())
+            .withInitiallySelectedItem(box.getSelectedId())
+            .withMinimumWidth(box.getWidth())
+            .withMaximumNumColumns(3)
+            .withStandardItemHeight(20);
+    }
     juce::Font getTextButtonFont(juce::TextButton& b, int) override
     {
         if (b.getProperties()["tab"])
@@ -213,6 +227,25 @@ public:
     void drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&,
                               bool highlighted, bool down) override
     {
+        if (static_cast<bool>(b.getProperties()["nav"])) {
+            if (highlighted || down) {
+                auto r = b.getLocalBounds().toFloat().reduced(2.0f);
+                g.setColour(juce::Colours::white.withAlpha(down ? 0.08f : 0.05f));
+                g.fillRoundedRectangle(r, 3.0f);
+            }
+            return;
+        }
+        if (static_cast<bool>(b.getProperties()["flat"])) {
+            auto r = b.getLocalBounds().toFloat().reduced(0.5f);
+            const bool toggled = b.getToggleState();
+            g.setColour(colour(toggled ? palette().tabOn : palette().button)
+                            .brighter(down ? 0.15f : highlighted ? 0.07f : 0.0f));
+            g.fillRoundedRectangle(r, 3.0f);
+            g.setColour(colour(highlighted || down ? palette().buttonHot
+                                               : palette().buttonLine.withAlpha(0.5f)));
+            g.drawRoundedRectangle(r, 3.0f, 1.0f);
+            return;
+        }
         if (tactile()) {
             drawTactileButton(g, b, highlighted, down);
             return;
@@ -243,13 +276,19 @@ public:
 
     void drawButtonText(juce::Graphics& g, juce::TextButton& b, bool highlighted, bool) override
     {
+        const bool nav = static_cast<bool>(b.getProperties()["nav"]);
         const bool tabButton = static_cast<bool>(b.getProperties()["tab"]);
         const bool on = b.getToggleState();
-        const auto textColour = tabButton
-            ? (on ? palette().tabOnText : highlighted ? palette().title : palette().tabText)
-            : (highlighted ? juce::Colours::white : palette().buttonText);
+        const auto textColour = nav
+            ? (highlighted ? palette().title : palette().tabText)
+            : tabButton
+                ? (on ? palette().tabOnText : highlighted ? palette().title : palette().tabText)
+                : (highlighted ? juce::Colours::white : palette().buttonText);
         g.setColour(colour(textColour));
-        g.setFont(getTextButtonFont(b, b.getHeight()));
+        if (nav)
+            g.setFont(font(16.0f, bold));
+        else
+            g.setFont(getTextButtonFont(b, b.getHeight()));
         g.drawText(b.getButtonText(), b.getLocalBounds().reduced(2, 0),
                    juce::Justification::centred, false);
     }
@@ -289,9 +328,11 @@ public:
 
     void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override
     {
-        label.setBounds(1, 1, juce::jmax(0, box.getWidth() - 8), box.getHeight() - 2);
+        const bool stepper = static_cast<bool>(box.getProperties()["stepper"]);
+        label.setBounds(1, 1, juce::jmax(0, box.getWidth() - 2), box.getHeight() - 2);
         label.setFont(getComboBoxFont(box));
-        label.setBorderSize(juce::BorderSize<int>(0, 8, 0, 4));
+        label.setBorderSize(stepper ? juce::BorderSize<int>(0, 3, 0, 2)
+                                    : juce::BorderSize<int>(0, 8, 0, 4));
         label.setJustificationType(juce::Justification::centredLeft);
         label.setColour(juce::Label::textColourId, box.findColour(juce::ComboBox::textColourId));
     }
@@ -472,23 +513,12 @@ private:
         if (static_cast<bool>(b.getProperties()["tab"])) {
             const bool on = b.getToggleState();
             if (on) {
-                const auto accent = colour(palette().accent);
-                const auto top = colour(0xff363c45u).interpolatedWith(accent, 0.22f);
-                const auto bottom = colour(0xff2b3038u).interpolatedWith(accent, 0.11f);
-                auto fill = down ? bottom.darker(0.04f) : bottom;
-                g.setGradientFill(juce::ColourGradient(
-                    top, 0.0f, r.getY(), fill, 0.0f, r.getBottom(), false));
-                g.fillRoundedRectangle(r, 3.0f);
-                g.setColour(juce::Colours::white.withAlpha(0.10f));
-                g.fillRect(r.getX() + 3.0f, r.getY() + 1.0f, r.getWidth() - 6.0f, 1.0f);
-                g.setColour(juce::Colours::black.withAlpha(0.30f));
-                g.fillRect(r.getX() + 3.0f, r.getBottom() - 2.0f,
-                           r.getWidth() - 6.0f, 1.0f);
+                /* Flat tab: no slab; only the top LED strip marks the page. */
+                g.setColour(colour(palette().accent).withAlpha(down ? 0.40f : 0.75f));
+                g.fillRect(r.getX() + 8.0f, r.getY() + 1.0f,
+                           r.getWidth() - 16.0f, 2.0f);
             } else if (highlighted) {
-                auto fill = colour(palette().tabOn).withAlpha(0.70f);
-                if (down)
-                    fill = fill.darker(0.06f);
-                g.setColour(fill);
+                g.setColour(juce::Colours::white.withAlpha(down ? 0.05f : 0.03f));
                 g.fillRoundedRectangle(r, 3.0f);
             }
             return;

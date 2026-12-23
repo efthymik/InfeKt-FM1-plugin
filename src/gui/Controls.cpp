@@ -316,12 +316,22 @@ void KnobControl::paint(juce::Graphics& g)
 /* ------------------------------------------------------------ NumericFieldControl */
 
 NumericFieldControl::NumericFieldControl(ControlContext& context, const ui::Control& spec, bool small)
-    : ParamControl(context, spec, small)
+    : ParamControl(context, spec, small),
+      prev_("Previous", false),
+      next_("Next", true)
 {
     /* the field is one component; the base's child-event listener would deliver
      * each click and wheel twice */
     removeMouseListener(this);
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    steppable_ = juce::String(spec.id) == "p097" || juce::String(spec.id) == "maxVoices";
+    if (steppable_) {
+        setMouseCursor(juce::MouseCursor::NormalCursor);
+        prev_.onClick = [this] { step(-1); };
+        next_.onClick = [this] { step(1); };
+        addAndMakeVisible(prev_);
+        addAndMakeVisible(next_);
+    }
     editor_.setVisible(false);
     editor_.setJustification(juce::Justification::centred);
     editor_.setFont(LF::font(13.0f, LF::bold));
@@ -357,7 +367,20 @@ NumericFieldControl::Config NumericFieldControl::config() const
 juce::Rectangle<int> NumericFieldControl::fieldArea() const
 {
     /* the same strip geometry as the dropdowns beside it */
+    if (steppable_)
+        return {15, 13, juce::jmax(0, getWidth() - 30), m::comboH};
     return {3, 13, juce::jmax(0, getWidth() - 6), m::comboH};
+}
+
+void NumericFieldControl::step(int delta)
+{
+    const Config c = config();
+    const int next = juce::jlimit(c.minimum, c.maximum, value_ + delta);
+    if (next == value_)
+        return;
+    if (attachment_)
+        attachment_->setValueAsCompleteGesture(static_cast<float>(next));
+    touched();
 }
 
 juce::String NumericFieldControl::displayValue() const
@@ -393,6 +416,11 @@ void NumericFieldControl::refresh()
 void NumericFieldControl::resized()
 {
     editor_.setBounds(fieldArea());
+    if (steppable_) {
+        constexpr int stepW = 13;
+        prev_.setBounds(1, 13, stepW, m::comboH);
+        next_.setBounds(getWidth() - 1 - stepW, 13, stepW, m::comboH);
+    }
 }
 
 void NumericFieldControl::paint(juce::Graphics& g)
@@ -703,10 +731,44 @@ void SegmentedControl::mouseDown(const juce::MouseEvent& e)
 
 /* ------------------------------------------------------------ ComboControl */
 
+StepButton::StepButton(const juce::String& name, bool next)
+    : juce::Button(name), next_(next)
+{
+    setMouseClickGrabsKeyboardFocus(false);
+    setWantsKeyboardFocus(false);
+}
+
+void StepButton::paintButton(juce::Graphics& g, bool highlighted, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced(1.0f);
+    if (highlighted || down) {
+        g.setColour(juce::Colours::white.withAlpha(down ? 0.08f : 0.05f));
+        g.fillRoundedRectangle(r, 2.0f);
+    }
+    const float cx = r.getCentreX();
+    const float cy = r.getCentreY();
+    const float d = 3.5f;
+    juce::Path p;
+    if (next_) {
+        p.startNewSubPath(cx - d * 0.5f, cy - d);
+        p.lineTo(cx + d * 0.5f, cy);
+        p.lineTo(cx - d * 0.5f, cy + d);
+    } else {
+        p.startNewSubPath(cx + d * 0.5f, cy - d);
+        p.lineTo(cx - d * 0.5f, cy);
+        p.lineTo(cx + d * 0.5f, cy + d);
+    }
+    g.setColour(LF::colour(highlighted ? palette().title : palette().tabText));
+    g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved,
+                                         juce::PathStrokeType::rounded));
+}
+
 ComboControl::ComboControl(ControlContext& context, const ui::Control& spec, bool bare)
     : ParamControl(context, spec, false),
       bare_(bare),
-      route_(shimmerRouteOf(patchByteOf(spec.id)))
+      route_(shimmerRouteOf(patchByteOf(spec.id))),
+      prev_("Previous", false),
+      next_("Next", true)
 {
     if (route_ >= 0) {
         routeParameter_ = context_.state.getParameter("r" + juce::String(route_));
@@ -738,9 +800,26 @@ ComboControl::ComboControl(ControlContext& context, const ui::Control& spec, boo
         touched();
     };
     addAndMakeVisible(combo_);
+    if (!bare_) {
+        combo_.getProperties().set("stepper", true);
+        prev_.onClick = [this] { step(-1); };
+        next_.onClick = [this] { step(1); };
+        addAndMakeVisible(prev_);
+        addAndMakeVisible(next_);
+    }
     if (routeAttachment_)
         routeAttachment_->sendInitialUpdate();
     start();
+}
+
+void ComboControl::step(int delta)
+{
+    const int count = combo_.getNumItems();
+    if (count < 2)
+        return;
+    int index = combo_.getSelectedItemIndex();
+    index = index < 0 ? 0 : (index + delta + count) % count;
+    combo_.setSelectedId(combo_.getItemId(index), juce::sendNotificationSync);
 }
 
 void ComboControl::rebuild()
@@ -767,10 +846,14 @@ void ComboControl::valueChanged()
 
 void ComboControl::resized()
 {
-    if (bare_)
+    if (bare_) {
         combo_.setBounds(getLocalBounds());
-    else
-        combo_.setBounds(3, 13, getWidth() - 6, m::comboH);
+        return;
+    }
+    constexpr int stepW = 13;
+    prev_.setBounds(1, 13, stepW, m::comboH);
+    next_.setBounds(getWidth() - 1 - stepW, 13, stepW, m::comboH);
+    combo_.setBounds(1 + stepW, 13, getWidth() - 2 - 2 * stepW, m::comboH);
 }
 
 void ComboControl::paint(juce::Graphics& g)

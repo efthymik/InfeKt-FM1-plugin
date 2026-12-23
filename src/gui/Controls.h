@@ -80,6 +80,15 @@ private:
     bool updating_ = false;
 };
 
+class StepButton final : public juce::Button {
+public:
+    StepButton(const juce::String& name, bool next);
+    void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+    const bool next_;
+};
+
 /* A numeric readout field: drag up/down to change, wheel to step, click to
  * type a new value.  Used for VOICES, POLY, PATTERN, OCTAVES and TEMPO. */
 class NumericFieldControl final : public ParamControl {
@@ -108,9 +117,13 @@ private:
     juce::String editText() const;
     void beginEdit();
     void finishEdit(bool commit);
+    void step(int delta);
 
     juce::TextEditor editor_;
     juce::Component* editMouseTarget_ = nullptr;   /* top level while typing */
+    StepButton prev_;
+    StepButton next_;
+    bool steppable_ = false;
     int dragStartY_ = 0;
     int dragStartValue_ = 0;
     bool gesture_ = false;
@@ -147,6 +160,7 @@ public:
 private:
     void valueChanged() override;
     void rebuild();
+    void step(int delta);
 
     const bool bare_;
     const int route_;                  /* the shimmer route this byte carries, else -1 */
@@ -154,6 +168,8 @@ private:
     std::unique_ptr<juce::ParameterAttachment> routeAttachment_;
     int routeValue_ = 0;
     juce::ComboBox combo_;
+    StepButton prev_;
+    StepButton next_;
     bool updating_ = false;
 };
 

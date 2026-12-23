@@ -471,7 +471,6 @@ DefaultsSection::DefaultsSection(ControlContext& context, int section,
     : SectionPanel(context, section), actions_(std::move(actions))
 {
     save_.setButtonText("SAVE DEFAULTS");
-    save_.getProperties().set("primary", true);
     save_.onClick = [this] {
         if (actions_.saveDefaults)
             actions_.saveDefaults();
