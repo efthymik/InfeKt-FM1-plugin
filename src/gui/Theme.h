@@ -66,8 +66,34 @@ Appearance resolveAppearance(const juce::String& chromeId,
 const Appearance& activeAppearance();
 void setActiveAppearance(const Appearance& appearance);
 
+enum class ModalStyle { tactilePlates, recessedCharcoal, bezelGrid, blueprintRail };
+
+struct ModalTheme {
+    juce::Colour panelTop, panelBottom, panelBorder;
+    juce::Colour cardTop, cardBottom, cardBorder;
+    juce::Colour well, wellBorder;
+    float panelRadius = 4.0f;
+    float cardRadius = 3.0f;
+    bool panelGradient = false;
+    bool cardGradient = false;
+    bool cardShadow = false;
+    bool headerRule = true;
+    bool titleAccentBar = false;
+    bool titleSlash = false;
+    bool offsetSelectionRing = false;
+};
+
 inline const Palette& palette() { return activeAppearance().palette; }
 inline const SectionChrome& chrome() { return activeAppearance().chrome; }
 inline bool isTactileSkin() { return activeAppearance().skin == Skin::tactile; }
+/* Flat colorways are saturated enough that full-strength accent outlines read
+ * as too loud; the tactile skin dims its wireframe ring a little too. Keep the
+ * ring visible but quieter in both skins. */
+inline juce::Colour selectionRingColour()
+{
+    return palette().accent.withAlpha(isTactileSkin() ? 0.60f : 0.50f);
+}
+ModalStyle modalStyle();
+ModalTheme modalTheme();
 
 } // namespace infekt::gui

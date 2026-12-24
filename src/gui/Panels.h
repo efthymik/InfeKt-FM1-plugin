@@ -41,12 +41,17 @@ protected:
     juce::Rectangle<int> body() const;
     virtual void paintBody(juce::Graphics&) {}
     virtual void layoutBody() {}
+    juce::String headerRightText() const;
+    void drawHeaderRight(juce::Graphics& g) const;
 
     ControlContext& context_;
     const ui::Section& section_;
+    std::vector<std::unique_ptr<juce::ParameterAttachment>> headerAttachments_;
     std::vector<std::unique_ptr<ParamControl>> controls_;
     std::vector<int> controlIndex_;   /* kControls index of each control */
     std::vector<int> separators_;
+    std::unique_ptr<RoutingFlowControl> flow_;   /* FILTERS middle row */
+    std::unique_ptr<EnvelopeCurveControl> curve_; /* FILTER / AMP ENVELOPE inline scope */
 };
 
 class MatrixSection final : public SectionPanel {

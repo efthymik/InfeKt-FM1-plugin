@@ -137,9 +137,7 @@ the patch browser's single-click load and USER folder navigation, bank
 split/import and collision naming, and the raw-bytes warning gate. It writes PNG
 snapshots of every editor page (including RAW BYTES), three scales, the flat and
 tactile appearances, the raw warning and the patch browser to
-`/tmp/infekt-gui/`. They can be compared with the HTML mockups by opening
-`mockup/index.html`, `mockup/index-alt-cobalt.html` or
-`mockup/index-alt-red.html` in a browser.
+`/tmp/infekt-gui/`.
 
 There is also a tiny host that instantiates the processor and opens the editor
 without a DAW or an audio device:
@@ -158,8 +156,9 @@ opens the patch browser):
 ```
 
 The `screenshots/` set is 150% renders of the tactile Cobalt and tactile Virus
-Red skins and the flat Cobalt and Virus Red skins, made with `--scale 1.5`
-(`--browser` for the patch-browser shot).
+Red skins and the flat Cobalt and Virus Red skins, made with `--scale 1.5
+--demo` (`--browser` for the patch-browser shot). The flat Cobalt views cover
+the OSC / FILTER, LFO / MATRIX, EFFECTS, ARP / SETTINGS and patch browser pages.
 
 ## 6. Validate the VST3 build
 

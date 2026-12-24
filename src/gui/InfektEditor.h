@@ -17,7 +17,7 @@ namespace infekt::gui {
 
 /* The editor: a fixed 1120 x 620 canvas (the header with the patch display and
  * status line, five pages of sections), scaled as a whole.  The pages come
- * from resources/ui/layout.json (ui_layout.h); the HTML mockup in mockup/
+ * from resources/ui/layout.json (ui_layout.h)
  * renders the same tables. */
 class InfektEditor final : public juce::AudioProcessorEditor {
 public:
@@ -28,6 +28,8 @@ public:
     void resized() override;
 
     void applyScale(const juce::String& mode);
+    void applyAppearance(const juce::String& gui, const juce::String& chrome,
+                         const juce::String& colorway);
     void showPatchBrowser();
     void hidePatchBrowser();
     void showPage(int page);

@@ -94,6 +94,8 @@ void drawRuns(juce::Graphics& g, const std::vector<Run>& runs, juce::Rectangle<i
  * touched with its value. */
 class Lcd final : public juce::Component {
 public:
+    std::function<void()> onPrev, onNext, onBrowse;
+
     void setPatch(const juce::String& source, const juce::String& name, bool edited)
     {
         if (source == source_ && name == name_ && edited == edited_)
@@ -109,6 +111,35 @@ public:
         paramName_ = name;
         paramValue_ = value;
         repaint();
+    }
+
+    void mouseMove(const juce::MouseEvent& e) override
+    {
+        const int hover = prevRect().contains(e.getPosition()) ? -1
+                        : nextRect().contains(e.getPosition()) ? 1 : 0;
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        if (hover != hoverArrow_) {
+            hoverArrow_ = hover;
+            repaint();
+        }
+    }
+
+    void mouseExit(const juce::MouseEvent&) override
+    {
+        if (hoverArrow_ != 0) { hoverArrow_ = 0; repaint(); }
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (!e.mods.isLeftButtonDown())
+            return;
+        if (prevRect().contains(e.getPosition())) {
+            if (onPrev) onPrev();
+        } else if (nextRect().contains(e.getPosition())) {
+            if (onNext) onNext();
+        } else if (onBrowse) {
+            onBrowse();
+        }
     }
 
     void paint(juce::Graphics& g) override
@@ -133,16 +164,54 @@ public:
             g.drawRect(b, 1);
         }
 
+        const auto sourceFont = LF::font(m::fLcdSource, LF::bold);
+        const float sourceW = juce::GlyphArrangement::getStringWidth(sourceFont, source_);
         g.setColour(palette().lcdSource);
-        g.setFont(LF::font(m::fLcdSource, LF::bold));
-        g.drawText(source_, 10, 6, 50, 22, juce::Justification::centredLeft, false);
+        g.setFont(sourceFont);
+        g.drawText(source_, 10, 6, juce::roundToInt(sourceW) + 2, 22,
+                   juce::Justification::centredLeft, false);
+
+        const auto editedFont = LF::font(m::fLcdParam, LF::bold, 0.06f);
+        const float editedW = juce::GlyphArrangement::getStringWidth(editedFont, "EDITED");
+        const int contentRight = getWidth() - 46;
+        const float leftBound = 10.0f + sourceW + 8.0f;
+        const float rightBound = static_cast<float>(contentRight) - (edited_ ? editedW + 8.0f : 0.0f);
+        const int nameX = juce::roundToInt(leftBound);
+        const int nameW = juce::jmax(1, juce::roundToInt(rightBound - leftBound));
         g.setColour(palette().lcdName);
         g.setFont(LF::font(m::fLcdName, LF::bold, 0.02f));
-        g.drawText(name_, 60, 4, 200, 24, juce::Justification::centredLeft, true);
+        g.drawFittedText(name_, juce::Rectangle<int>(nameX, 4, nameW, 24),
+                         juce::Justification::centred, 1, 0.85f);
         if (edited_) {
             g.setColour(palette().edited);
-            g.setFont(LF::font(m::fLcdParam, LF::bold, 0.06f));
-            g.drawText("EDITED", 260, 6, 80, 22, juce::Justification::centredRight, false);
+            g.setFont(editedFont);
+            g.drawText("EDITED", contentRight - 80, 6, 80, 22,
+                       juce::Justification::centredRight, false);
+        }
+
+        for (int dir = -1; dir <= 1; dir += 2) {
+            const auto r = dir < 0 ? prevRect() : nextRect();
+            const bool hot = hoverArrow_ == dir;
+            if (hot) {
+                g.setColour(juce::Colours::white.withAlpha(0.06f));
+                g.fillRoundedRectangle(r.toFloat().reduced(3.0f, 8.0f), 2.0f);
+            }
+            const float cx = static_cast<float>(r.getCentreX());
+            const float cy = static_cast<float>(r.getCentreY());
+            const float d = 3.2f;
+            juce::Path p;
+            if (dir < 0) {
+                p.startNewSubPath(cx + d * 0.5f, cy - d);
+                p.lineTo(cx - d * 0.5f, cy);
+                p.lineTo(cx + d * 0.5f, cy + d);
+            } else {
+                p.startNewSubPath(cx - d * 0.5f, cy - d);
+                p.lineTo(cx + d * 0.5f, cy);
+                p.lineTo(cx - d * 0.5f, cy + d);
+            }
+            g.setColour(LF::colour(hot ? palette().title : palette().arrow));
+            g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved,
+                                                 juce::PathStrokeType::rounded));
         }
 
         const auto line = juce::Rectangle<int>(10, 28, getWidth() - 20, 13);
@@ -157,8 +226,12 @@ public:
     }
 
 private:
+    juce::Rectangle<int> prevRect() const { return { getWidth() - 44, 0, 18, getHeight() }; }
+    juce::Rectangle<int> nextRect() const { return { getWidth() - 26, 0, 18, getHeight() }; }
+
     juce::String source_ = "INIT", name_ = "Init Saw", paramName_, paramValue_;
     bool edited_ = false;
+    int hoverArrow_ = 0;
 };
 
 /* The logo's tooltip carries the engine credit that used to sit in the footer. */
@@ -272,6 +345,215 @@ private:
     juce::TextButton cancel_, confirm_;
 };
 
+/* The appearance trigger: a compact square with one light and one dark half,
+ * matching the synth's rectangular header controls. */
+class AppearanceButton final : public juce::Button {
+public:
+    AppearanceButton() : juce::Button("Appearance")
+    {
+        setWantsKeyboardFocus(false);
+        setMouseClickGrabsKeyboardFocus(false);
+    }
+
+    void setOpen(bool open)
+    {
+        if (open_ != open) {
+            open_ = open;
+            repaint();
+        }
+    }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced(0.5f);
+        g.setColour(LF::colour(palette().well));
+        g.fillRoundedRectangle(r, 3.0f);
+        g.setColour(LF::colour(open_ ? palette().accent
+                                    : highlighted ? palette().buttonHot : palette().wellLine));
+        g.drawRoundedRectangle(r.reduced(0.5f), 3.0f, 1.0f);
+
+        const auto sq = juce::Rectangle<float>(10.0f, 10.0f).withCentre(r.getCentre());
+        g.setColour(LF::colour(palette().accent));
+        g.fillRoundedRectangle(sq, 1.5f);
+        g.setColour(LF::colour(open_ || highlighted ? palette().title
+                                                    : palette().label.withAlpha(0.45f)));
+        g.drawRoundedRectangle(sq.reduced(0.5f), 1.5f, 1.0f);
+    }
+
+private:
+    bool open_ = false;
+};
+
+/* The appearance popover under the trigger: GUI, chrome and colorway. */
+class AppearancePopover final : public juce::Component {
+public:
+    AppearancePopover(juce::String gui, juce::String chrome, juce::String colorway,
+                      std::function<void(juce::String, juce::String, juce::String)> onApply,
+                      std::function<void()> onClose)
+        : gui_(std::move(gui)), chrome_(std::move(chrome)), colorway_(std::move(colorway)),
+          onApply_(std::move(onApply)), onClose_(std::move(onClose))
+    {
+        setWantsKeyboardFocus(true);
+        setMouseClickGrabsKeyboardFocus(true);
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto t = modalTheme();
+        const auto r = getLocalBounds().toFloat();
+        const bool tactile = isTactileSkin();
+        const auto bg = palette().panelHead.darker(tactile ? 0.10f : 0.14f);
+        g.setColour(bg);
+        g.fillRoundedRectangle(r, 7.0f);
+        g.setColour(palette().wellLine.withAlpha(tactile ? 0.55f : 0.35f));
+        g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, 1.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.03f));
+        g.drawHorizontalLine(juce::roundToInt(r.getY() + 1.0f),
+                             r.getX() + 8.0f, r.getRight() - 8.0f);
+
+        const int w = getWidth();
+        g.setColour(LF::colour(palette().title));
+        g.setFont(LF::font(11.0f, LF::bold, 0.10f));
+        g.drawText("APPEARANCE", 16, 12, w - 120, 20,
+                   juce::Justification::centredLeft, false);
+        g.setColour(LF::colour(palette().label));
+        g.setFont(LF::font(9.5f, LF::medium, 0.03f));
+        g.drawText(gui_.toUpperCase() + " / " + colorway_.replace("-", " ").toUpperCase(),
+                   w - 172, 12, 158, 20, juce::Justification::centredRight, false);
+
+        g.setColour(t.panelBorder);
+        g.drawHorizontalLine(40, 14.0f, static_cast<float>(w - 14));
+
+        auto rowLabel = [&](const juce::String& text, int y, bool faded, const juce::String& note) {
+            g.setColour(LF::colour(palette().label.withAlpha(faded ? 0.68f : 1.0f)));
+            g.setFont(LF::font(9.5f, LF::bold, 0.08f));
+            g.drawText(text, 16, y, w - 200, 14, juce::Justification::centredLeft, false);
+            if (note.isNotEmpty()) {
+                g.setColour(LF::colour(palette().label.withAlpha(faded ? 0.68f : 0.9f)));
+                g.setFont(LF::font(9.5f, LF::medium, 0.01f));
+                g.drawText(note, w - 204, y, 188, 14,
+                           juce::Justification::centredRight, false);
+            }
+        };
+
+        rowLabel("GUI STYLE", 50, false, {});
+        paintSegment(g, t, 0, {"TACTILE", "FLAT"}, gui_, false);
+        rowLabel("CHROME", 104, gui_ == "tactile",
+                 gui_ == "tactile" ? "FIXED FRAMES IN TACTILE" : "FLAT CHROME");
+        paintSegment(g, t, 1, {"FRAMELESS CARDS", "QUIET FRAMES", "HAIRLINES"},
+                     chrome_, gui_ == "tactile");
+        g.setColour(LF::colour(palette().label));
+        g.setFont(LF::font(9.5f, LF::medium));
+        g.drawText(gui_ == "tactile"
+                       ? "Tactile ignores chrome - the selector unlocks on FLAT."
+                       : "Frameless Cards, Quiet Frames and Hairlines are the flat section styles.",
+                   16, 152, w - 32, 14, juce::Justification::centredLeft, false);
+        rowLabel("COLORWAY", 178, false, {});
+        paintSegment(g, t, 2, {"COBALT", "VIRUS RED"}, colorway_, false);
+    }
+
+    void mouseMove(const juce::MouseEvent& e) override
+    {
+        int row = -1, col = -1;
+        hitOption(e.position, row, col);
+        if (row != hoverRow_ || col != hoverCol_) {
+            hoverRow_ = row;
+            hoverCol_ = col;
+            repaint();
+        }
+    }
+
+    void mouseExit(const juce::MouseEvent&) override
+    {
+        if (hoverRow_ != -1) {
+            hoverRow_ = -1;
+            hoverCol_ = -1;
+            repaint();
+        }
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        int row = -1, col = -1;
+        if (!hitOption(e.position, row, col))
+            return;
+        if (row == 0)
+            gui_ = col == 0 ? "tactile" : "flat";
+        else if (row == 1) {
+            if (gui_ == "tactile")
+                return;
+            static const char* const id[] = {"frameless-cards", "quiet-frames", "hairlines"};
+            chrome_ = id[juce::jlimit(0, 2, col)];
+        } else {
+            colorway_ = col == 0 ? "cobalt" : "virus-red";
+        }
+        if (onApply_)
+            onApply_(gui_, chrome_, colorway_);
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey) {
+            if (onClose_)
+                onClose_();
+            return true;
+        }
+        return false;
+    }
+
+private:
+    juce::Rectangle<int> optionRect(int row, int col) const
+    {
+        const int x0 = 14, total = getWidth() - 28, gap = 4;
+        const int count = row == 1 ? 3 : 2;
+        const int cw = (total - gap * (count - 1)) / count;
+        const int y = row == 0 ? 66 : row == 1 ? 120 : 194;
+        return {x0 + col * (cw + gap), y, cw, 28};
+    }
+
+    bool hitOption(juce::Point<float> p, int& row, int& col) const
+    {
+        for (int r = 0; r < 3; ++r) {
+            const int count = r == 1 ? 3 : 2;
+            for (int c = 0; c < count; ++c)
+                if (optionRect(r, c).toFloat().contains(p)) {
+                    row = r;
+                    col = c;
+                    return true;
+                }
+        }
+        return false;
+    }
+
+    void paintSegment(juce::Graphics& g, const ModalTheme& t, int row,
+                      std::initializer_list<const char*> labels,
+                      const juce::String& current, bool faded)
+    {
+        int c = 0;
+        for (const char* text : labels) {
+            const auto rect = optionRect(row, c);
+            const bool on = current.equalsIgnoreCase(text);
+            const bool hov = hoverRow_ == row && hoverCol_ == c;
+            g.setColour(t.cardTop);
+            g.fillRoundedRectangle(rect.toFloat(), 3.0f);
+            g.setColour(faded ? t.cardBorder
+                              : on ? selectionRingColour()
+                                   : hov ? palette().accent.withAlpha(0.38f) : t.cardBorder);
+            g.drawRoundedRectangle(rect.toFloat().reduced(0.5f), 3.0f, 1.0f);
+            g.setColour(faded ? palette().label.withAlpha(0.62f)
+                              : on || hov ? palette().title : palette().label);
+            g.setFont(LF::font(9.5f, LF::bold, 0.04f));
+            g.drawText(text, rect, juce::Justification::centred, false);
+            ++c;
+        }
+    }
+
+    juce::String gui_, chrome_, colorway_;
+    std::function<void(juce::String, juce::String, juce::String)> onApply_;
+    std::function<void()> onClose_;
+    int hoverRow_ = -1, hoverCol_ = -1;
+};
+
 } // namespace
 
 class InfektEditor::Content final : public juce::Component,
@@ -282,7 +564,13 @@ public:
           processor_(processor),
           context_{processor.parameters(),
                    [this] { return reverb_; },
-                   [this](const juce::String& name, const juce::String& value) { lcd_.setParam(name, value); }},
+                   [this](const juce::String& name, const juce::String& value) { lcd_.setParam(name, value); },
+                   [this](const juce::String& id, juce::Component* anchor) { showWavePicker(id, anchor); },
+                   [this](const juce::String& id, juce::Component* anchor) { showDistortionPicker(id, anchor); },
+                   [this](const juce::String& id, juce::Component* anchor) { showPatternPicker(id, anchor); },
+                   [this](const juce::String& id, juce::Component* anchor) { showFilterPicker(id, anchor); },
+                   [this] { showRoutingPicker(); },
+                   [this](int which, juce::Component* anchor) { showEnvelopeEditor(which, anchor); }},
           browser_(processor),
           rawVisible_(rawVisible)
     {
@@ -303,8 +591,10 @@ public:
                 });
         }
 
-        setupButton(prev_, "<", [this] { step(-1); });
-        setupButton(next_, ">", [this] { step(1); });
+        lcd_.onPrev = [this] { step(-1); };
+        lcd_.onNext = [this] { step(1); };
+        lcd_.onBrowse = [this] { browser_.show(); };
+        lcd_.setComponentID("patchDisplay");
         addAndMakeVisible(lcd_);
         setupButton(browse_, "BROWSE", [this] { browser_.show(); });
         setupButton(init_, "INIT", [this] { loadInit(); });
@@ -322,6 +612,10 @@ public:
                                              : text.upToFirstOccurrenceOf("%", false, false));
         };
         addAndMakeVisible(scale_);
+
+        appearanceButton_.setComponentID("appearanceButton");
+        appearanceButton_.onClick = [this] { toggleAppearancePopover(); };
+        addAndMakeVisible(appearanceButton_);
 
         for (int i = 0; i < ui::kPageCount; ++i) {
             auto& tab = tabs_[static_cast<std::size_t>(i)];
@@ -467,7 +761,7 @@ public:
 
         const auto logoFont = LF::font(m::fLogo, LF::bold, 0.03f);
         if (isTactileSkin()) {
-            /* soft cobalt/red glow behind the wordmark, like the mockup's
+            /* soft cobalt/red glow behind the wordmark, 
              * 0 0 14px text-shadow */
             const auto glow = LF::colour(palette().accent).withAlpha(0.11f);
             for (const auto offset : {juce::Point<int>(0, 1), juce::Point<int>(1, 0),
@@ -482,7 +776,7 @@ public:
         g.drawText("VA SYNTHESIZER", 15, 36, 160, 11, juce::Justification::centredLeft, false);
         g.setColour(palette().hint);
         g.setFont(LF::font(m::fHint, LF::bold, 0.1f));
-        g.drawText("UI", 1004, 16, 24, 26, juce::Justification::centredRight, false);
+        g.drawText("UI", 980, 16, 22, 26, juce::Justification::centredRight, false);
 
         /* the status line lives in the free end of the tab strip; the raw
          * tab takes the fifth slot, so the line compacts when it is shown */
@@ -510,17 +804,16 @@ public:
 
     void resized() override
     {
-        prev_.setBounds(172, 7, 24, 44);
-        lcd_.setBounds(196, 7, 352, 44);
-        next_.setBounds(548, 7, 24, 44);
-        int x = 584;
+        lcd_.setBounds(200, 7, 344, 44);
+        int x = 580;
         const std::array<std::pair<juce::TextButton*, int>, 6> buttons = {{
             {&browse_, 72}, {&init_, 50}, {&save_, 54}, {&saveAs_, 72}, {&import_, 66}, {&export_, 66}}};
         for (const auto& [button, width] : buttons) {
-            button->setBounds(x, 16, width, 26);
-            x += width + 5;
+            button->setBounds(x, 16, width, 25);
+            x += width + 4;
         }
-        scale_.setBounds(1032, 16, 76, 26);
+        scale_.setBounds(1006, 16, 70, 26);
+        appearanceButton_.setBounds(1082, 16, 26, 26);
         headerMeter_.setBounds(140, 15, 15, 28);
         logoHit_.setBounds(14, 10, 160, 26);
 
@@ -763,6 +1056,30 @@ private:
             edited = !(current == processor_.factoryBank().bank(bank).slots[static_cast<std::size_t>(slot)]);
         else if (bank == InfektJuceProcessor::kSourceInit)
             edited = !(current == initPatch());
+        else if (bank == InfektJuceProcessor::kSourceUser) {
+            edited = true;
+            if (currentUserFile_.existsAsFile()) {
+                const auto modified = currentUserFile_.getLastModificationTime();
+                if (!baselineValid_ || baselineFile_ != currentUserFile_ || baselineTime_ != modified) {
+                    baselineValid_ = false;
+                    juce::MemoryBlock data;
+                    if (currentUserFile_.loadFileAsData(data)) {
+                        const auto parsed = PatchFile::parse(
+                            static_cast<const uint8_t*>(data.getData()),
+                            static_cast<std::size_t>(data.getSize()),
+                            currentUserFile_.getFileName().toStdString());
+                        if (!parsed.patches.empty()) {
+                            baselinePatch_ = parsed.patches.front().patch;
+                            baselineFile_ = currentUserFile_;
+                            baselineTime_ = modified;
+                            baselineValid_ = true;
+                        }
+                    }
+                }
+                if (baselineValid_)
+                    edited = !(current == baselinePatch_);
+            }
+        }
         lcd_.setPatch(sourceText(), name.empty() ? juce::String("UNTITLED") : juce::String(name), edited);
 
         for (auto* patch : patchSections_)
@@ -953,6 +1270,320 @@ private:
             });
     }
 
+    void hideAppearancePopover()
+    {
+        if (appearancePopover_) {
+            appearancePopover_.reset();
+            appearanceButton_.setOpen(false);
+        }
+    }
+
+    void hideWavePicker()
+    {
+        removeMouseListener(this);
+        wavePicker_.reset();
+        distPicker_.reset();
+        patternPicker_.reset();
+        filterPicker_.reset();
+        routingPicker_.reset();
+        envelopeEditor_.reset();
+        hideAppearancePopover();
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const auto pos = e.getEventRelativeTo(this).getPosition();
+        if (wavePicker_ && !wavePicker_->getBounds().contains(pos))
+            hideWavePicker();
+        if (distPicker_ && !distPicker_->getBounds().contains(pos))
+            hideWavePicker();
+        if (patternPicker_ && !patternPicker_->getBounds().contains(pos))
+            hideWavePicker();
+        if (filterPicker_ && !filterPicker_->getBounds().contains(pos))
+            hideWavePicker();
+        if (routingPicker_ && !routingPicker_->getBounds().contains(pos))
+            hideWavePicker();
+        if (envelopeEditor_ && !envelopeEditor_->getBounds().contains(pos))
+            hideWavePicker();
+        if (appearancePopover_ && !appearancePopover_->getBounds().contains(pos)
+            && !appearanceButton_.getBounds().contains(pos))
+            hideWavePicker();
+    }
+
+    void toggleAppearancePopover()
+    {
+        if (appearancePopover_) {
+            hideAppearancePopover();
+            return;
+        }
+        hideWavePicker();
+        const auto settings = paths::loadAppSettings();
+        juce::Component::SafePointer<Content> safe(this);
+        appearancePopover_ = std::make_unique<AppearancePopover>(
+            settings.gui, settings.chrome, settings.colorway,
+            [safe](juce::String gui, juce::String chrome, juce::String colorway) {
+                if (safe == nullptr)
+                    return;
+                juce::Component::SafePointer<InfektEditor> editor(&safe->owner_);
+                juce::MessageManager::callAsync([editor, gui, chrome, colorway] {
+                    if (editor != nullptr)
+                        editor->applyAppearance(gui, chrome, colorway);
+                });
+            },
+            [safe] {
+                if (safe != nullptr)
+                    safe->hideAppearancePopover();
+            });
+        addAndMakeVisible(*appearancePopover_);
+        const auto area = getLocalArea(&appearanceButton_, appearanceButton_.getLocalBounds());
+        constexpr int w = 392, h = 236;
+        int x = juce::jlimit(0, juce::jmax(0, getWidth() - w), area.getRight() - w);
+        int y = area.getBottom() + 4;
+        if (y + h > getHeight())
+            y = area.getY() - h - 4;
+        y = juce::jlimit(0, juce::jmax(0, getHeight() - h), y);
+        appearancePopover_->setBounds(x, y, w, h);
+        appearancePopover_->toFront(true);
+        appearancePopover_->grabKeyboardFocus();
+        appearanceButton_.setOpen(true);
+        juce::MessageManager::callAsync([safe] {
+            if (safe != nullptr && safe->appearancePopover_ != nullptr)
+                safe->addMouseListener(safe, true);
+        });
+    }
+
+    void showPatternPicker(const juce::String& id, juce::Component* anchor)
+    {
+        hideWavePicker();
+        int current = 0;
+        if (auto* raw = processor_.parameters().getRawParameterValue(id))
+            current = juce::jlimit(0, 61, static_cast<int>(std::lround(raw->load())));
+        constexpr int w = 520, h = 316;
+        patternPicker_ = std::make_unique<PatternPickerOverlay>(
+            current,
+            [this, id](int v) {
+                if (auto* p = processor_.parameters().getParameter(id))
+                    p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            },
+            [this] {
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            });
+        addAndMakeVisible(*patternPicker_);
+        const auto area = anchor ? getLocalArea(anchor, anchor->getLocalBounds())
+                                 : juce::Rectangle<int>(20, 20, 100, 24);
+        const int x = juce::jlimit(0, juce::jmax(0, getWidth() - w), area.getX());
+        int y = area.getBottom() + 4;
+        if (y + h > getHeight())
+            y = area.getY() - h - 4;
+        y = juce::jlimit(0, juce::jmax(0, getHeight() - h), y);
+        patternPicker_->setBounds(x, y, w, h);
+        patternPicker_->toFront(true);
+        patternPicker_->grabKeyboardFocus();
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+            if (safe != nullptr && safe->patternPicker_ != nullptr)
+                safe->addMouseListener(safe, true);
+        });
+    }
+
+    void showDistortionPicker(const juce::String& id, juce::Component*)
+    {
+        hideWavePicker();
+        const bool oscSat = id == "p049";
+        int current = 0, drive = 64;
+        if (auto* r = processor_.parameters().getRawParameterValue(id))
+            current = static_cast<int>(std::lround(r->load()));
+        if (auto* r = processor_.parameters().getRawParameterValue("p229"))
+            drive = static_cast<int>(std::lround(r->load()));
+        distPicker_ = std::make_unique<DistortionPickerOverlay>(
+            oscSat ? "Saturation Type" : "Distortion Type", oscSat, current, drive, !oscSat,
+            [this, id](int v) {
+                if (auto* p = processor_.parameters().getParameter(id))
+                    p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            },
+            [this](int d) {
+                if (auto* p = processor_.parameters().getParameter("p229"))
+                    p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(d)));
+            },
+            [this] {
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            });
+        addAndMakeVisible(*distPicker_);
+        distPicker_->setBounds(getLocalBounds());
+        distPicker_->toFront(true);
+        distPicker_->grabKeyboardFocus();
+    }
+
+    void showFilterPicker(const juce::String& id, juce::Component*)
+    {
+        hideWavePicker();
+        const int which = id == "p052" ? 2 : 1;
+        int current = 0;
+        if (auto* r = processor_.parameters().getRawParameterValue(id))
+            current = static_cast<int>(std::lround(r->load()));
+        filterPicker_ = std::make_unique<FilterPickerOverlay>(
+            which, current,
+            [this, id](int v) {
+                if (auto* p = processor_.parameters().getParameter(id))
+                    p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            },
+            [this] {
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            });
+        addAndMakeVisible(*filterPicker_);
+        filterPicker_->setBounds(getLocalBounds());
+        filterPicker_->toFront(true);
+        filterPicker_->grabKeyboardFocus();
+    }
+
+    void showRoutingPicker()
+    {
+        hideWavePicker();
+        int current = 0;
+        if (auto* r = processor_.parameters().getRawParameterValue("p053"))
+            current = static_cast<int>(std::lround(r->load()));
+        routingPicker_ = std::make_unique<RoutingPickerOverlay>(
+            current,
+            [this](int v) {
+                if (auto* p = processor_.parameters().getParameter("p053"))
+                    p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            },
+            [this] {
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            });
+        addAndMakeVisible(*routingPicker_);
+        routingPicker_->setBounds(getLocalBounds());
+        routingPicker_->toFront(true);
+        routingPicker_->grabKeyboardFocus();
+    }
+
+    void showEnvelopeEditor(int which, juce::Component*)
+    {
+        hideWavePicker();
+        const int base = which == 2 ? 59 : 54;
+        std::array<int, 5> values{};
+        for (int i = 0; i < 5; ++i) {
+            const juce::String id = "p" + juce::String(base + i).paddedLeft('0', 3);
+            if (auto* r = processor_.parameters().getRawParameterValue(id))
+                values[static_cast<std::size_t>(i)] = static_cast<int>(std::lround(r->load()));
+        }
+        envelopeEditor_ = std::make_unique<EnvelopeEditorOverlay>(
+            which, values,
+            [this](int w, int param, int value) {
+                const int byte = (w == 2 ? 59 : 54) + param;
+                const juce::String id = "p" + juce::String(byte).paddedLeft('0', 3);
+                if (auto* p = processor_.parameters().getParameter(id))
+                    p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(value)));
+            },
+            [this](int w) {
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this), w] {
+                    if (safe != nullptr) safe->showEnvelopeEditor(w, nullptr);
+                });
+            },
+            [this] {
+                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                    if (safe != nullptr) safe->hideWavePicker();
+                });
+            });
+        addAndMakeVisible(*envelopeEditor_);
+        envelopeEditor_->setBounds(getLocalBounds());
+        envelopeEditor_->toFront(true);
+        envelopeEditor_->grabKeyboardFocus();
+    }
+
+    void showWavePicker(const juce::String& id, juce::Component* anchor)
+    {
+        const bool osc3 = id == "p169";
+        const bool lfo = id == "p068" || id == "p080" || id == "p136" || id == "p110" || id == "p118";
+        if (auto* raw = processor_.parameters().getRawParameterValue(id))
+            current = static_cast<int>(std::lround(raw->load()));
+        juce::String title;
+        if (lfo) {
+            title = id == "p068" ? "LFO 1 Shape"
+                  : id == "p080" ? "LFO 2 Shape"
+                  : id == "p136" ? "LFO 3 Shape"
+                  : id == "p110" ? "Chorus Shape"
+                                 : "Delay LFO Shape";
+        } else if (osc3) {
+            title = juce::String::fromUTF8("Wave \xe2\x80\xa2 OSC 3");
+        } else if (id == "p019") {
+            title = juce::String::fromUTF8("Base Wave \xe2\x80\xa2 OSC 1");
+        } else {
+            title = juce::String::fromUTF8("Base Wave \xe2\x80\xa2 OSC 2");
+        }
+        juce::String subtitle = {};
+        if (lfo) {
+            wavePicker_ = std::make_unique<WavePickerOverlay>(
+                title, subtitle, current, 5, false, true,
+                [this, id](int v) {
+                    if (auto* p = processor_.parameters().getParameter(id))
+                        p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
+                    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                        if (safe != nullptr) safe->hideWavePicker();
+                    });
+                },
+                [this] {
+                    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                        if (safe != nullptr) safe->hideWavePicker();
+                    });
+                }, false);
+            wavePicker_->setSize(570, 128);
+            addAndMakeVisible(*wavePicker_);
+            const auto area = anchor ? getLocalArea(anchor, anchor->getLocalBounds())
+                                     : juce::Rectangle<int>(20, 20, 100, 24);
+            const int x = juce::jlimit(0, juce::jmax(0, getWidth() - 570), area.getX());
+            int y = area.getBottom() + 4;
+            if (y + 128 > getHeight())
+                y = area.getY() - 128 - 4;
+            y = juce::jlimit(0, juce::jmax(0, getHeight() - 128), y);
+            wavePicker_->setBounds(x, y, 570, 128);
+            wavePicker_->toFront(true);
+            juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                if (safe != nullptr && safe->wavePicker_ != nullptr)
+                    safe->addMouseListener(safe, true);
+            });
+        } else {
+            wavePicker_ = std::make_unique<WavePickerOverlay>(
+                title, subtitle, current, osc3 ? 68 : 64, osc3, false,
+                [this, id](int v) {
+                    if (auto* p = processor_.parameters().getParameter(id))
+                        p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
+                    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                        if (safe != nullptr) safe->hideWavePicker();
+                    });
+                },
+                [this] {
+                    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<Content>(this)] {
+                        if (safe != nullptr) safe->hideWavePicker();
+                    });
+                });
+            addAndMakeVisible(*wavePicker_);
+            wavePicker_->setBounds(getLocalBounds());
+            wavePicker_->toFront(true);
+            wavePicker_->grabKeyboardFocus();
+        }
+    }
+    int current = 0;
+
     InfektEditor& owner_;
     InfektJuceProcessor& processor_;
     bool reverb_ = false;
@@ -960,11 +1591,12 @@ private:
     std::unique_ptr<juce::ParameterAttachment> modeAttachment_;
     std::unique_ptr<juce::ParameterAttachment> resamplerAttachment_;
 
-    juce::TextButton prev_, next_;
     Lcd lcd_;
     HeaderMeter headerMeter_;
     juce::TextButton browse_, init_, save_, saveAs_, import_, export_;
     juce::ComboBox scale_;
+    AppearanceButton appearanceButton_;
+    std::unique_ptr<AppearancePopover> appearancePopover_;
     std::array<juce::TextButton, ui::kPageCount> tabs_;
     std::array<std::unique_ptr<juce::Component>, ui::kPageCount> pages_;
     std::vector<std::unique_ptr<SectionPanel>> sections_;
@@ -973,10 +1605,20 @@ private:
     OutputSection* outputSection_ = nullptr;
     PatchBrowser browser_;
     RawWarningDialog dialog_;
+    std::unique_ptr<WavePickerOverlay> wavePicker_;
+    std::unique_ptr<DistortionPickerOverlay> distPicker_;
+    std::unique_ptr<PatternPickerOverlay> patternPicker_;
+    std::unique_ptr<FilterPickerOverlay> filterPicker_;
+    std::unique_ptr<RoutingPickerOverlay> routingPicker_;
+    std::unique_ptr<EnvelopeEditorOverlay> envelopeEditor_;
     TooltipArea logoHit_;
     Status status_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::File currentUserFile_;
+    juce::File baselineFile_;
+    juce::Time baselineTime_;
+    Patch baselinePatch_;
+    bool baselineValid_ = false;
     bool rawVisible_ = false;
     int currentPage_ = 0;
 };
@@ -1093,6 +1735,25 @@ void InfektEditor::setShowRawBytes(bool enabled)
 {
     if (content_)
         content_->setShowRawBytes(enabled);
+}
+
+void InfektEditor::applyAppearance(const juce::String& gui, const juce::String& chrome,
+                                   const juce::String& colorway)
+{
+    paths::writeSettings({{"gui", gui}, {"chrome", chrome}, {"colorway", colorway}});
+    const auto appearance = resolveAppearance(gui, chrome, colorway);
+    setActiveAppearance(appearance);
+    lookAndFeel_.setAppearance(appearance);
+
+    const int page = currentPage();
+    const bool raw = rawBytesTabVisible();
+    content_.reset();
+    content_ = std::make_unique<Content>(*this, processor_, raw);
+    addAndMakeVisible(*content_);
+    resized();
+    if (page > 0 && page < ui::kPageCount)
+        showPage(page);
+    repaint();
 }
 
 void InfektEditor::applyScale(const juce::String& mode)

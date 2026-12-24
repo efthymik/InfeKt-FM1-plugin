@@ -194,7 +194,11 @@ std::vector<ComboEntry> comboEntries(const juce::String& id, int value, bool rev
         /* the firmware's edit range: its names, or fewer (FILTER 2: no analog
          * modes), or more (the waves after the LFO shapes). The oscillator
          * WAVE controls are a dropdown of the 0..64 meaningful waves. */
-        if (isWaveDropdownByte(byte))
+        if (id == "p097")
+            count = 12;   /* OFF, 2 .. 12 voices */
+        else if (id == "p131")
+            count = 4;    /* 1 .. 4 octaves */
+        else if (isWaveDropdownByte(byte))
             count = 65;
         else
             count = hasNames(byte, reverb) ? uiMaximum(byte, reverb) + 1 : 2;
@@ -206,12 +210,18 @@ std::vector<ComboEntry> comboEntries(const juce::String& id, int value, bool rev
         count = 4;
     }
 
+    auto entryText = [&](int v) {
+        auto text = formatValue(id, v, reverb);
+        if (id == "p097" && v > 0)
+            text += "v";
+        return text;
+    };
     std::vector<ComboEntry> entries;
     entries.reserve(static_cast<std::size_t>(count + 3));
     for (int v = 0; v < count; ++v)
-        entries.push_back({v, 0, formatValue(id, v, reverb)});
+        entries.push_back({v, 0, entryText(v)});
     if (value >= count)
-        entries.push_back({value, 0, formatValue(id, value, reverb)});
+        entries.push_back({value, 0, entryText(value)});
     if (byte >= 0 && shimmerRouteOf(byte) >= 0) {
         entries.push_back({0, 1, "SHIM AMT"});
         entries.push_back({0, 2, "SHIM MOD"});

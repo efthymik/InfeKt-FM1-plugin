@@ -34,8 +34,8 @@ licences.
 
 ## Manrope fonts
 
-- Source: `mockup/fonts/` and `resources/fonts/`
-- Licence: SIL Open Font License 1.1; see `mockup/fonts/OFL-Manrope.txt`
+- Source: `resources/fonts/`
+- Licence: SIL Open Font License 1.1; see `resources/fonts/OFL-Manrope.txt`
 
 ## Factory patch banks
 

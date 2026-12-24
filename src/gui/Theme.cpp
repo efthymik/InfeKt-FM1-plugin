@@ -64,29 +64,29 @@ const Palette& cobaltPalette()
         v.footerText  = c(0xff929dacu);
         v.footerValue = c(0xffd0d7e1u);
         v.panel       = c(0xff171d25u);
-        v.panelLine   = c(0xff2f3946u);
-        v.panelHead   = c(0xff222a34u);
+        v.panelLine   = c(0xff242c36u);
+        v.panelHead   = c(0xff1f2630u);
         v.title       = c(0xffeef2f7u);
-        v.hint        = c(0xff9ca7b6u);
-        v.sep         = c(0xff242c36u);
-        v.label       = c(0xffcdd4deu);
+        v.hint        = c(0xff909baau);
+        v.sep         = c(0xff212832u);
+        v.label       = c(0xffc3cbd5u);
         v.labelHot    = c(0xffeef2f7u);
         v.value       = c(0xffeef2f7u);
         v.accent      = c(0xff4aa8f0u);
         v.track       = c(0xff0b0e13u);
-        v.knob        = c(0xff3a4552u);
-        v.knobRim     = c(0xff718096u);
+        v.knob        = c(0xff35404cu);
+        v.knobRim     = c(0xff5d6a7du);
         v.knobRimHot  = c(0xffb2bdccu);
         v.pointer     = c(0xffffffffu);
         v.well        = c(0xff0c1117u);
-        v.wellLine    = c(0xff55647au);
+        v.wellLine    = c(0xff3f4b5bu);
         v.wellText    = c(0xffeef2f7u);
         v.arrow       = c(0xffa3b0c2u);
         v.led         = c(0xff29313du);
         v.ledOff      = c(0xff46505fu);
         v.ledOn       = c(0xff4aa8f0u);
-        v.button      = c(0xff222a35u);
-        v.buttonLine  = c(0xff55647au);
+        v.button      = c(0xff202732u);
+        v.buttonLine  = c(0xff3f4b5bu);
         v.buttonText  = c(0xffd6dce5u);
         v.buttonHot   = c(0xff8a99b0u);
         v.lcd         = c(0xff0a0e13u);
@@ -128,29 +128,29 @@ const Palette& virusRedPalette()
         v.footerText  = c(0xffc49a9au);
         v.footerValue = c(0xffffe8dcu);
         v.panel       = c(0xff3a0a12u);
-        v.panelLine   = c(0xff7a1d2au);
-        v.panelHead   = c(0xff4d0d18u);
+        v.panelLine   = c(0xff631b26u);
+        v.panelHead   = c(0xff450e17u);
         v.title       = c(0xffffeadeu);
-        v.hint        = c(0xffc29a9eu);
-        v.sep         = c(0xff5a1520u);
-        v.label       = c(0xfff0d6d2u);
+        v.hint        = c(0xffb18f93u);
+        v.sep         = c(0xff4c131cu);
+        v.label       = c(0xffe6cfcbu);
         v.labelHot    = c(0xffffeadeu);
         v.value       = c(0xffffeadeu);
         v.accent      = c(0xffff3b30u);
         v.track       = c(0xff4a1018u);
-        v.knob        = c(0xff2e0a10u);
-        v.knobRim     = c(0xffc05a6au);
+        v.knob        = c(0xff2b0a10u);
+        v.knobRim     = c(0xff9b4f5cu);
         v.knobRimHot  = c(0xffff9a9au);
         v.pointer     = c(0xffffe8dcu);
         v.well        = c(0xff16060bu);
-        v.wellLine    = c(0xffa33a4au);
+        v.wellLine    = c(0xff7f3341u);
         v.wellText    = c(0xffffeadeu);
         v.arrow       = c(0xffe0a0a6u);
         v.led         = c(0xff3a0b12u);
         v.ledOff      = c(0xff6a2a32u);
         v.ledOn       = c(0xff8fe36bu);
-        v.button      = c(0xff3d0c14u);
-        v.buttonLine  = c(0xffb03a4au);
+        v.button      = c(0xff380b13u);
+        v.buttonLine  = c(0xff8a3441u);
         v.buttonText  = c(0xffffe8dcu);
         v.buttonHot   = c(0xffff6a6au);
         v.lcd         = c(0xff071009u);
@@ -176,37 +176,56 @@ const Palette& virusRedPalette()
 
 /* The tactile skin keeps the neutral charcoal material fixed and applies the
  * chosen colorway only to the accent family. Starting from the cobalt palette
- * gives the neutral slots the same base values as the mockup's UI.theme. */
+ * gives the neutral slots the same base values. */
 Palette tactilePalette(const juce::String& colorwayId)
 {
     Palette p = cobaltPalette();
-    p.bg          = c(0xff33383eu);
-    p.header      = c(0xff282c30u);
-    p.headerLine  = c(0xff0a0c0fu);
-    p.tab         = c(0xff26292eu);
-    p.tabLine     = c(0xff0b0d10u);
-    p.tabText     = c(0xffa7b0bcu);
-    p.tabOn       = c(0xff30343au);
-    p.tabOnLine   = c(0xff0b0d10u);
+    /* neutral deep-charcoal ramp: surfaces are true grayscale, color is left
+     * for the accent family, plots, LED and selection lines */
+    p.bg          = c(0xff373737u);
+    p.header      = c(0xff2b2b2bu);
+    p.headerLine  = c(0xff0c0c0cu);
+    p.tab         = c(0xff292929u);
+    p.tabLine     = c(0xff0d0d0du);
+    p.tabText     = c(0xffafafafu);
+    p.tabOn       = c(0xff343434u);
+    p.tabOnLine   = c(0xff0d0d0du);
     p.tabOnText   = c(0xffffffffu);
-    p.panel       = c(0xff212429u);
-    p.panelLine   = c(0xff0b0d10u);
-    p.panelHead   = c(0xff1a1d21u);
-    p.knob        = c(0xff2e3238u);
-    p.knobRim     = c(0xff565d68u);
-    p.knobRimHot  = c(0xffc6cfdbu);
-    p.pointer     = c(0xffe6ecf3u);
-    p.track       = c(0xff14171bu);
-    p.well        = c(0xff0c1014u);
-    p.wellLine    = c(0xff3a4148u);
-    p.led         = c(0xff272a2fu);
-    p.ledOff      = c(0xff3f4750u);
-    p.button      = c(0xff272b30u);
-    p.buttonLine  = c(0xff0b0d10u);
-    p.buttonText  = c(0xffcdd4deu);
-    p.buttonHot   = c(0xff9aa4b0u);
-    p.lcd         = c(0xff0a0e13u);
-    p.lcdLine     = c(0xff06070au);
+    p.footer      = c(0xff0b0b0bu);
+    p.footerLine  = c(0xff272727u);
+    p.footerText  = c(0xff9c9c9cu);
+    p.footerValue = c(0xffd6d6d6u);
+    p.panel       = c(0xff242424u);
+    p.panelLine   = c(0xff0d0d0du);
+    p.panelHead   = c(0xff1d1d1du);
+    p.title       = c(0xfff2f2f2u);
+    p.hint        = c(0xffa7a7a7u);
+    p.sep         = c(0xff2b2b2bu);
+    p.label       = c(0xffd3d3d3u);
+    p.labelHot    = c(0xfff2f2f2u);
+    p.value       = c(0xfff2f2f2u);
+    p.knob        = c(0xff323232u);
+    p.knobRim     = c(0xff5c5c5cu);
+    p.knobRimHot  = c(0xffcececeu);
+    p.pointer     = c(0xffebebebu);
+    p.track       = c(0xff171717u);
+    p.well        = c(0xff0f0f0fu);
+    p.wellLine    = c(0xff404040u);
+    p.wellText    = c(0xfff2f2f2u);
+    p.arrow       = c(0xffafafafu);
+    p.led         = c(0xff2a2a2au);
+    p.ledOff      = c(0xff464646u);
+    p.button      = c(0xff2b2b2bu);
+    p.buttonLine  = c(0xff0d0d0du);
+    p.buttonText  = c(0xffd3d3d3u);
+    p.buttonHot   = c(0xffa3a3a3u);
+    p.lcd         = c(0xff0e0e0eu);
+    p.lcdLine     = c(0xff070707u);
+    p.lcdName     = c(0xfff2f2f2u);
+    p.lcdSource   = c(0xfff2f2f2u);
+    p.lcdParam    = c(0xffa6a6a6u);
+    p.lcdValue    = c(0xfff7f7f7u);
+    p.dim         = c(0xff646464u);
 
     if (colorwayId == "virus-red") {
         p.accent     = c(0xffff3b30u);
@@ -290,6 +309,78 @@ const Appearance& activeAppearance()
 void setActiveAppearance(const Appearance& appearance)
 {
     activeStorage() = appearance;
+}
+
+ModalStyle modalStyle()
+{
+    if (isTactileSkin())
+        return ModalStyle::tactilePlates;
+    const auto& c = chrome();
+    if (c.border && c.headerFill)
+        return ModalStyle::bezelGrid;
+    if (!c.fill)
+        return ModalStyle::blueprintRail;
+    return ModalStyle::recessedCharcoal;
+}
+
+ModalTheme modalTheme()
+{
+    ModalTheme t;
+    switch (modalStyle()) {
+    case ModalStyle::tactilePlates:
+        /* neutral deep-charcoal tactile: darker tray/cards, with a near-black
+         * well behind each curve so the trace reads cleanly */
+        t.panelTop = t.panelBottom = c(0xff161616u);
+        t.panelBorder = c(0xff3f3f3fu);
+        t.cardTop = t.cardBottom = c(0xff1e1e1eu);
+        t.cardBorder = c(0xff353535u);
+        t.well = c(0xff0a0a0au);
+        t.wellBorder = c(0xff353535u);
+        t.panelRadius = 8.0f;
+        t.cardRadius = 6.0f;
+        t.panelGradient = false;
+        t.cardGradient = false;
+        t.cardShadow = true;
+        t.headerRule = true;
+        break;
+    case ModalStyle::recessedCharcoal:
+        t.panelTop = t.panelBottom = c(0xff191e24u);
+        t.panelBorder = c(0xff0b0d10u);
+        t.cardTop = t.cardBottom = c(0xff141a20u);
+        t.cardBorder = c(0xff0b0e12u);
+        t.well = c(0xff0c1117u);
+        t.wellBorder = c(0xff202a34u);
+        t.panelRadius = 4.0f;
+        t.cardRadius = 3.0f;
+        t.headerRule = true;
+        break;
+    case ModalStyle::bezelGrid:
+        t.panelTop = t.panelBottom = c(0xff151b21u);
+        t.panelBorder = c(0xff080b0eu);
+        t.cardTop = t.cardBottom = c(0xff10151au);
+        t.cardBorder = c(0xff242c35u);
+        t.well = c(0xff0b1015u);
+        t.wellBorder = c(0xff1b232cu);
+        t.panelRadius = 3.0f;
+        t.cardRadius = 2.0f;
+        t.headerRule = true;
+        t.titleAccentBar = true;
+        t.offsetSelectionRing = true;
+        break;
+    case ModalStyle::blueprintRail:
+        t.panelTop = t.panelBottom = c(0xff11161cu);
+        t.panelBorder = c(0xff2c3642u);
+        t.cardTop = t.cardBottom = c(0xff131a21u);
+        t.cardBorder = c(0xff303c4au);
+        t.well = c(0xff0b1015u);
+        t.wellBorder = c(0xff263340u);
+        t.panelRadius = 2.0f;
+        t.cardRadius = 1.0f;
+        t.headerRule = true;
+        t.titleSlash = true;
+        break;
+    }
+    return t;
 }
 
 } // namespace infekt::gui

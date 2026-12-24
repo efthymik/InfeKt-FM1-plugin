@@ -14,6 +14,41 @@
 
 namespace infekt::gui {
 
+namespace {
+
+juce::Colour browserListBackground()
+{
+    const auto t = modalTheme();
+    return t.panelGradient ? t.panelBottom : t.cardTop;
+}
+
+void paintBrowserPanel(juce::Graphics& g, juce::Rectangle<int> panel, const ModalTheme& t)
+{
+    const auto r = panel.toFloat();
+    if (t.cardShadow) {
+        g.setColour(juce::Colours::black.withAlpha(0.38f));
+        g.fillRoundedRectangle(r.reduced(2.0f).translated(0.0f, 4.0f), t.panelRadius + 1.0f);
+    }
+    if (t.panelGradient) {
+        g.setGradientFill(juce::ColourGradient(t.panelTop, r.getX(), r.getY(),
+                                               t.panelBottom, r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle(r, t.panelRadius);
+    } else {
+        g.setColour(t.panelTop);
+        g.fillRoundedRectangle(r, t.panelRadius);
+    }
+    g.setColour(t.panelBorder);
+    g.drawRoundedRectangle(r.reduced(0.5f), t.panelRadius, 1.0f);
+    if (t.panelGradient) {
+        g.setColour(juce::Colours::white.withAlpha(0.045f));
+        g.drawHorizontalLine(juce::roundToInt(r.getY() + 1.0f),
+                             r.getX() + t.panelRadius + 1.0f,
+                             r.getRight() - t.panelRadius - 1.0f);
+    }
+}
+
+} // namespace
+
 PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
     : processor_(processor), currentUserFolder_(paths::patchesDir())
 {
@@ -33,6 +68,7 @@ PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
     auto setupTab = [this](juce::TextButton& button, const juce::String& text,
                            int bank) {
         button.setButtonText(text);
+        button.getProperties().set("wireTab", true);
         button.onClick = [this, bank] { setBank(bank); };
         addAndMakeVisible(button);
     };
@@ -41,7 +77,8 @@ PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
     setupTab(bTab_, "FACTORY B", 1);
     setupTab(userTab_, "USER", 3);
 
-    close_.setButtonText("CLOSE");
+    close_.setButtonText({});
+    close_.getProperties().set("closeX", true);
     close_.onClick = [this] { hide(); };
     addAndMakeVisible(close_);
 
@@ -51,11 +88,11 @@ PatchBrowser::PatchBrowser(InfektJuceProcessor& processor)
     addAndMakeVisible(search_);
 
     list_.setModel(this);
-    list_.setRowHeight(24);
+    list_.setRowHeight(34);
     list_.setMultipleSelectionEnabled(false);
     list_.setOutlineThickness(0);
     list_.setRowSelectedOnMouseDown(false);
-    list_.setColour(juce::ListBox::backgroundColourId, palette().panel);
+    list_.setColour(juce::ListBox::backgroundColourId, browserListBackground());
     addAndMakeVisible(list_);
 
     const auto& factory = processor_.factoryBank();
@@ -290,15 +327,12 @@ void PatchBrowser::scanUserEntries()
 void PatchBrowser::paint(juce::Graphics& g)
 {
     g.fillAll(juce::Colours::black.withAlpha(0.66f));
-
-    g.setColour(palette().panel);
-    g.fillRoundedRectangle(panel_.toFloat(), 10.0f);
-    g.setColour(palette().panelLine);
-    g.drawRoundedRectangle(panel_.toFloat().reduced(0.5f), 10.0f, 1.0f);
-
-    g.setColour(palette().accent.withAlpha(0.8f));
-    g.fillRect(panel_.getX() + 16, panel_.getY() + 44,
-               panel_.getWidth() - 32, 1);
+    const auto t = modalTheme();
+    paintBrowserPanel(g, panel_, t);
+    if (t.titleAccentBar) {
+        g.setColour(palette().accent);
+        g.fillRect(panel_.getX() + 16, panel_.getY() + 17, 3, 18);
+    }
 }
 
 void PatchBrowser::resized()
@@ -310,9 +344,12 @@ void PatchBrowser::resized()
 
     auto area = panel_.reduced(16);
     auto header = area.removeFromTop(28);
-    title_.setBounds(header.removeFromLeft(100));
+    auto titleArea = header.removeFromLeft(100);
+    if (modalTheme().titleAccentBar)
+        titleArea.removeFromLeft(10);
+    title_.setBounds(titleArea);
     crumb_.setBounds(header.removeFromLeft(400).withTrimmedTop(3));
-    close_.setBounds(header.removeFromRight(76).withSizeKeepingCentre(76, 24));
+    close_.setBounds(header.removeFromRight(22).withSizeKeepingCentre(20, 18));
 
     area.removeFromTop(12);
     auto tabs = area.removeFromTop(28);
@@ -394,11 +431,12 @@ void PatchBrowser::paintListBoxItem(int row, juce::Graphics& g, int width,
         filtered_[static_cast<std::size_t>(row)])];
 
     /* Clear the row first: an old highlight must never survive a rebuild. */
-    g.setColour(palette().panel);
+    g.setColour(browserListBackground());
     g.fillRect(0, 0, width, height);
     if (selected) {
-        g.setColour(palette().accent.withAlpha(0.18f));
-        g.fillRect(0, 0, width, height);
+        g.setColour(selectionRingColour());
+        g.drawRect(1.0f, 1.0f, static_cast<float>(width - 2),
+                   static_cast<float>(height - 2), 1.0f);
     }
 
     int textX = 12;

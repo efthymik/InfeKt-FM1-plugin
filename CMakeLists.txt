@@ -476,6 +476,8 @@ if(INFEKT_JUCE)
         src/gui/ParamFormat.h
         src/gui/Controls.cpp
         src/gui/Controls.h
+        src/gui/FilterResponse.cpp
+        src/gui/FilterResponse.h
         src/gui/Panels.cpp
         src/gui/Panels.h
         src/gui/PatchBrowser.cpp

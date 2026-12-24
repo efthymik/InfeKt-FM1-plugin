@@ -56,6 +56,85 @@ SectionPanel::SectionPanel(ControlContext& context, int section)
         for (int i = 0; i < section_.itemCount; ++i)
             add(section_.firstItem + i);
     }
+    const juce::String title(section_.title);
+    if (title == "OSC 1" || title == "OSC 2") {
+        const char* ids[3] = {title == "OSC 1" ? "p017" : "p022",
+                              title == "OSC 1" ? "p018" : "p023",
+                              title == "OSC 1" ? "p019" : "p024"};
+        for (const char* id : ids) {
+            if (auto* p = context_.state.getParameter(id)) {
+                headerAttachments_.push_back(std::make_unique<juce::ParameterAttachment>(
+                    *p, [this](float) { repaint(); }));
+            }
+        }
+    } else if (title == "OSC 3") {
+        for (const char* id : {"p169", "p022", "p023", "p024"}) {
+            if (auto* p = context_.state.getParameter(id)) {
+                headerAttachments_.push_back(std::make_unique<juce::ParameterAttachment>(
+                    *p, [this](float) { repaint(); }));
+            }
+        }
+    } else if (title == "FILTERS") {
+        flow_ = std::make_unique<RoutingFlowControl>(context_);
+        addAndMakeVisible(*flow_);
+    } else if (title == "FILTER ENVELOPE") {
+        curve_ = std::make_unique<EnvelopeCurveControl>(context_, 54);
+        addAndMakeVisible(*curve_);
+    } else if (title == "AMP ENVELOPE") {
+        curve_ = std::make_unique<EnvelopeCurveControl>(context_, 59);
+        addAndMakeVisible(*curve_);
+    }
+}
+
+juce::String SectionPanel::headerRightText() const
+{
+    const juce::String title(section_.title);
+    auto oscMorphText = [this](const juce::String& shapeId, const juce::String& waveId) {
+        int shape = 64, wave = 0;
+        if (auto* r = context_.state.getRawParameterValue(shapeId))
+            shape = static_cast<int>(std::lround(r->load()));
+        if (auto* r = context_.state.getRawParameterValue(waveId))
+            wave = static_cast<int>(std::lround(r->load()));
+        const int b = juce::jlimit(-64, 63, shape - 64);
+        if (b == 0) return juce::String("SAW");
+        if (b <= -64) return formatValue(waveId, wave, false);
+        const int pct = b < 0 ? juce::roundToInt(-b / 64.0 * 100.0)
+                              : juce::roundToInt(b / 63.0 * 100.0);
+        const juce::String arrow = juce::String::fromUTF8("\xe2\x86\x92");
+        if (b < 0)
+            return formatValue(waveId, wave, false) + " " + arrow + " SAW " + juce::String(pct) + "%";
+        if (b < 63)
+            return juce::String("SAW ") + arrow + " SQR " + juce::String(pct) + "%";
+        return juce::String("SQUARE");
+    };
+    if (title == "OSC 1")
+        return oscMorphText("p017", "p019");
+    if (title == "OSC 2")
+        return oscMorphText("p022", "p024");
+    if (title == "OSC 3") {
+        int mode = 0;
+        if (auto* r = context_.state.getRawParameterValue("p169"))
+            mode = static_cast<int>(std::lround(r->load()));
+        if (mode == 0) return {};
+        if (mode == 1) return oscMorphText("p022", "p024");
+        if (mode == 2) return "SAW";
+        if (mode == 3) return "SQUARE";
+        if (mode == 4) return "SINE";
+        if (mode == 5) return "TRI";
+        return "WAVE " + juce::String(mode - 4);
+    }
+    return {};
+}
+
+void SectionPanel::drawHeaderRight(juce::Graphics& g) const
+{
+    const auto text = headerRightText();
+    if (text.isEmpty())
+        return;
+    g.setColour(LF::colour(palette().hint));
+    g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
+    g.drawText(text, juce::Rectangle<int>(0, 0, getWidth() - 9, m::secHead - 1),
+               juce::Justification::centredRight, false);
 }
 
 juce::Rectangle<int> SectionPanel::body() const
@@ -80,10 +159,41 @@ void SectionPanel::resized()
     for (const auto& p : placed) {
         for (std::size_t i = 0; i < controls_.size(); ++i) {
             if (controlIndex_[i] == p.index) {
-                controls_[i]->setBounds(p.bounds);
+                auto bounds = p.bounds;
+                if (juce::String(section_.title) == "LFO 3"
+                    && juce::String(ui::kControls[p.index].id) == "p139")
+                    bounds = bounds.expanded(6, 0);
+                controls_[i]->setBounds(bounds);
                 break;
             }
         }
+    }
+    if (flow_) {
+        /* centred in the gap between ROUTING and BALANCE */
+        juce::Rectangle<int> routing, balance;
+        for (const auto& p : placed) {
+            const juce::String id(ui::kControls[p.index].id);
+            if (id == "p053") routing = p.bounds;
+            else if (id == "p048") balance = p.bounds;
+        }
+        if (!routing.isEmpty() && !balance.isEmpty()) {
+            const int flowW = 116;
+            const int gap = balance.getX() - routing.getRight();
+            flow_->setBounds(routing.getRight() + (gap - flowW) / 2,
+                             balance.getY(), flowW, balance.getHeight());
+        }
+    }
+    if (curve_) {
+        /* the 96 px CURVE well sits left of the five 56 px knobs */
+        const auto b = body();
+        const double space = std::max(0.0, (b.getWidth() - 96.0 - 5.0 * 56.0) / 6.0);
+        const int graphX = layout::round(b.getX() + space / 2.0);
+        int rowY = b.getY();
+        for (const auto& p : placed) {
+            const juce::String id(ui::kControls[p.index].id);
+            if (id == "p054" || id == "p059") { rowY = p.bounds.getY(); break; }
+        }
+        curve_->setBounds(graphX, rowY, 96, 64);
     }
     layoutBody();
 }
@@ -132,6 +242,8 @@ void SectionPanel::paint(juce::Graphics& g)
             g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
             g.drawText(section_.hint, juce::Rectangle<int>(0, 0, getWidth() - 9, m::secHead - 1),
                        juce::Justification::centredRight, false);
+        } else {
+            drawHeaderRight(g);
         }
 
         g.setColour(palette().sep);
@@ -175,6 +287,8 @@ void SectionPanel::paint(juce::Graphics& g)
         g.setFont(LF::font(m::fHint, LF::medium, 0.04f));
         g.drawText(section_.hint, juce::Rectangle<int>(0, 0, getWidth() - 9, m::secHead - 1),
                    juce::Justification::centredRight, false);
+    } else {
+        drawHeaderRight(g);
     }
 
     if (skin.rowSeparators) {
@@ -239,8 +353,9 @@ void MatrixSection::layoutBody()
         if (slot.source)
             slot.source->setBounds(cols.x[1], cy, cols.sourceWidth, m::comboH);
         slot.dest->setBounds(cols.x[3], cy, cols.destWidth, m::comboH);
+        const int amountRight = juce::jmin(cols.x[5] + layout::kMatrixValueW, b.getRight() - 6);
         slot.amount->setBounds(cols.x[4], row.getY(),
-                               cols.x[5] + layout::kMatrixValueW - cols.x[4], row.getHeight());
+                               juce::jmax(40, amountRight - cols.x[4]), row.getHeight());
     }
 }
 
@@ -255,11 +370,18 @@ void MatrixSection::paintBody(juce::Graphics& g)
     g.drawText("SLOT", cols.x[0], headY, layout::kMatrixSlotW, layout::kMatrixHeadH,
                juce::Justification::centredLeft, false);
     g.drawText("SOURCE", cols.x[1], headY, cols.sourceWidth, layout::kMatrixHeadH,
-               juce::Justification::centredLeft, false);
+               juce::Justification::centred, false);
     g.drawText("DESTINATION", cols.x[3], headY, cols.destWidth, layout::kMatrixHeadH,
-               juce::Justification::centredLeft, false);
-    g.drawText("AMOUNT", cols.x[4], headY, layout::kMatrixAmountW, layout::kMatrixHeadH,
-               juce::Justification::centredLeft, false);
+               juce::Justification::centred, false);
+    {
+        const int amountRight = juce::jmin(cols.x[5] + layout::kMatrixValueW, b.getRight() - 6);
+        const int ctrlW = juce::jmax(40, amountRight - cols.x[4]);
+        const int baseW = juce::jmax(0, ctrlW - layout::kMatrixValueW - 6);
+        const int sliderW = juce::jmin(ctrlW - layout::kMatrixValueW - 2,
+                                       baseW + juce::roundToInt(baseW * 0.25));
+        g.drawText("AMOUNT", cols.x[4], headY, sliderW, layout::kMatrixHeadH,
+                   juce::Justification::centred, false);
+    }
 
     for (int i = 0; i < 9; ++i) {
         const auto row = layout::matrixRow(b, i);
@@ -502,7 +624,7 @@ void DefaultsSection::refresh()
 void DefaultsSection::layoutBody()
 {
     const auto b = body();
-    save_.setBounds(b.getX() + 4, b.getY() + 10, 140, 26);
+    save_.setBounds(b.getX() + 4, b.getY() + 10, 140, 25);
     const int rx = b.getX() + layout::round(b.getWidth() * 0.52);
     raw_.setBounds(rx, b.getY() + 12, m::ledW, m::ledH);
 }

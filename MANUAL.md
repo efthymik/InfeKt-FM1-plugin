@@ -231,6 +231,8 @@ The SLAVE mode is the interesting one: with oscillator 2 detuned and oscillator 
 
 OSC 3 has its own volume and its own semitone/detune, and the detune narrows with key like oscillator 2's. It is not affected by oscillator 2's sync.
 
+On the panel the OSC 3 mode stepper is labelled **WAVE**. Its adjacent **CURVE** scope previews the selected mode/wave (empty in OFF, a dual-wave symbol in SLAVE, the mirrored OSC 2 shape in SLAVE); clicking the scope or stepper opens the visual wave/mode picker.
+
 ### 3.8 SUB
 
 One octave below oscillator 1.
@@ -462,6 +464,12 @@ Types 8–14 are not "distortion" in the analogue sense at all: they are bit/rat
 
 > **NOTE — analogue modes bypass the saturator.** In ANALOG 2/ANALOG 4 the saturation menu does nothing. Use the ladder's own drive (OSC VOL) and the filter's resonance instead.
 
+### 4.7 Filter displays and pickers
+
+The FILTER 1 / FILTER 2 mode controls are hybrid selectors: a live response scope above a stepper reading `F1 · LP` / `F2 · LP` (and the other modes). Click the scope or stepper to open the filter mode picker — 8 ideal-curve cards for FILTER 1, 4 for FILTER 2; the `<` / `>` arrows only step. The curve follows the selected mode, cutoff, resonance, CUT LINK and filter 2's plain-SVF behaviour when filter 1 is in an analogue mode. ANALOG 2 / ANALOG 4 curves are linearised small-signal approximations (the real ladder saturates), and envelope/LFO modulation is not drawn in the scope.
+
+The middle row has a **FLOW** schematic beside ROUTING showing the selected routing; clicking it opens the routing picker with SER 4 / SER 6 / PARALLEL / SPLIT cards. The 2×2 routing buttons and CUT LINK LED remain directly clickable.
+
 ---
 
 ## 5. Envelopes and velocity
@@ -507,6 +515,10 @@ All of them are bipolar: 64 = no effect, below 64 inverts the relationship, abov
 
 The amp velocity is also separate from the amp envelope, so you can have a velocity-insensitive patch (AMP at 64) with a velocity-sensitive filter.
 
+### 5.3 Envelope displays
+
+Each envelope section has a **CURVE** scope on the left showing its live shape: linear attack, dB-linear decay and release, sustain level and slope. The time axis is compressed so short and long stages both stay visible; it is a visual guide, not a time-accurate plot. Click the CURVE scope to open the envelope editor: a large curve with draggable `A / D / S / SL / R` handles and value chips, plus tabs for FILTER ENVELOPE and AMP ENVELOPE. Dragging updates the real parameters and the section knobs in real time; Escape, the close button or clicking outside dismisses the editor.
+
 ---
 
 ## 6. LFOs
@@ -531,6 +543,8 @@ Each has:
 Clock and trigger interact: a clocked LFO without key trigger runs half a cycle against the free-running phase, which is why clocked LFOs lock to the beat rather than to the key. The clock tempo is the patch `TEMPO`, or the host tempo when `HOST BPM` is on; the host's tempo is followed, but not its bar position.
 
 **SHAPE** deserves a note: S&H (sample and hold) steps to a new random value each cycle — for stepped random modulation. S&G (sample and glide) ramps between random values — a smooth random wander. The extra waves past S&G are additional shapes from the engine's tables; they are useful for unusual periodic modulation but their exact names are not meaningful.
+
+The SHAPE selectors on the LFOs, chorus and delay show a small live shape scope with a stepper; clicking the scope opens the visual shape-card picker and the `<` / `>` arrows step through the shapes without opening it.
 
 #### Fixed destinations
 
@@ -935,9 +949,10 @@ The plugin's saved state is the whole patch, the shimmer extension, seven engine
 
 ### 11.4 Changing the appearance
 
-Appearance is built in and settings-only: this version has no in-plugin theme
-picker, no theme JSON files, no `appearance.json` and no `Themes/` directory.
-The three settings keys are:
+Appearance is built in and selected from the header. The small square next to
+the `UI` zoom control shows the current colorway; clicking it opens the
+**Appearance** menu. There are no theme JSON files, no `appearance.json` and no
+`Themes/` directory. The three settings keys are:
 
 ```json
 {
@@ -951,16 +966,17 @@ The three settings keys are:
 - `chrome`: `quiet-frames`, `frameless-cards` or `hairlines` (flat GUI only)
 - `colorway`: `cobalt` or `virus-red`
 
-The defaults are `tactile`, `frameless-cards` and `cobalt`. The tactile GUI has
-its own fixed section frames, so `chrome` is ignored while `gui` is `tactile`
-and is kept for switching back to the flat GUI. In the tactile GUI the colorway
-changes only the accent family — knob arcs and their glow, selected buttons,
-active borders, LEDs and slider fills — while the charcoal panels, caps, tabs,
-wells and labels stay neutral. Control values and the LCD source/name are white
-in both GUIs; the LCD hint is neutral grey. The flat GUI keeps the full palette
-swap with white value text. If an older `settings.json` does not have these keys yet, add them to the
-existing object without removing the others. For example, the tactile Virus Red
-GUI is:
+The defaults are `tactile`, `frameless-cards` and `cobalt`. Changes made in the
+Appearance menu apply immediately and are written to `settings.json`; no editor
+reopen is needed. The tactile GUI has its own fixed section frames, so `chrome`
+is disabled and ignored while `gui` is `tactile`, and is kept for switching
+back to the flat GUI. In the tactile GUI the neutral surfaces are grayscale
+charcoal and the colorway changes only the accent family — knob arcs, LED and
+active wireframes, plots, logo and active-tab accents. The flat GUI keeps the
+full palette swap with its selected chrome. Control values and the LCD
+source/name are light in both GUIs; the LCD hint is neutral grey. If an older
+`settings.json` does not have these keys yet, add them to the existing object
+without removing the others. For example, the tactile Virus Red GUI is:
 
 ```json
 "gui": "tactile",
@@ -968,9 +984,11 @@ GUI is:
 "colorway": "virus-red"
 ```
 
-Save the file, then **fully close and reopen the plugin editor** (or restart the
-host). The appearance is read when the editor is constructed, so it does not
-reload live. The palette, chrome and tactile tables are in `src/gui/Theme.cpp`.
+Edits made directly to `settings.json` take effect when the editor is next
+opened. The palette, chrome and tactile tables are in `src/gui/Theme.cpp`.
+In the tactile skin, popup panels use darker charcoal plates with a near-black
+well behind each selector curve, and selected segmented controls use a muted
+accent wireframe.
 
 ### 11.5 Settings and zoom
 
@@ -998,22 +1016,29 @@ editor open:
 ```
 
 `uiScale` is `"auto"` or a percent; `resamplerDefault` is 0..3 (Off..High).
-`reverbFullDefault`, `oscCleanDefault` and `filterSmoothDefault` are booleans
-for new instances; their built-in defaults are on (best sound quality), and a
-project's saved state overrides them. `limiterDefault` is the new-instance
-default for the output limiter; its built-in fallback is `false`, and loading
-a project never changes it. Missing or invalid values fall back to
-those defaults, unknown keys are preserved, and writes are atomic. When the
-editor opens, missing keys are added with those defaults; existing keys,
-including `gui` and `colorway`, are never rewritten. An unreadable
+`gui`, `chrome` and `colorway` are updated by the header Appearance menu as
+described in 11.4. `reverbFullDefault`, `oscCleanDefault` and
+`filterSmoothDefault` are booleans for new instances; their built-in defaults
+are on (best sound quality), and a project's saved state overrides them.
+`limiterDefault` is the new-instance default for the output limiter; its
+built-in fallback is `false`, and loading a project never changes it. Missing
+or invalid values fall back to those defaults, unknown keys are preserved, and
+writes are atomic. When the editor opens, missing keys are added with those
+defaults; existing keys are not rewritten on load. An unreadable
 `settings.json` is left untouched and the built-in defaults are used in memory.
-The `gui`, `chrome` and `colorway` keys are described in 11.4.
 
 The `ENGINE / HOST / LATENCY / VOICES` status line sits at the right end of
 the tab strip (and compacts when the RAW BYTES tab is shown); the version and
 the engine credit are on the logo tooltip.
 
 ### 11.6 Loading, saving and bank folders
+
+The title bar at the top of the editor is the patch display. Click its text
+area to open the patch browser; the small `<` / `>` chevrons inside its right
+end step to the previous/next patch (factory banks or the loaded user folder),
+and the patch name is centred between the source tag (for example `A002`) and
+`EDITED`. `EDITED` appears when a factory or init patch differs from its stored
+version, or when a user patch differs from its `.syx` file on disk.
 
 Factory A/B are read-only. In the browser, a single click loads a row, and a
 click on the dimmed area outside the panel closes it. The USER tab shows folders

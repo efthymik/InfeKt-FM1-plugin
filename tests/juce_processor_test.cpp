@@ -110,6 +110,18 @@ int choiceIndex(infekt::InfektJuceProcessor& processor, const juce::String& id)
     return -1;
 }
 
+void clickComponentAt(juce::Component& component, juce::Point<float> position)
+{
+    const auto now = juce::Time::getCurrentTime();
+    juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(),
+                           position,
+                           juce::ModifierKeys::leftButtonModifier,
+                           1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                           &component, &component,
+                           now, position, now, 1, false);
+    component.mouseDown(event);
+}
+
 juce::Button* findButton(juce::Component& root, const juce::String& text)
 {
     for (int i = 0; i < root.getNumChildComponents(); ++i) {
@@ -353,9 +365,9 @@ void testSettingsAndAppearance()
     check(tactileCobalt.skin == Skin::tactile, "tactile skin selected");
     check(tactileCobalt.palette.accent == cobaltPalette().accent,
           "tactile cobalt accent");
-    check(tactileCobalt.palette.panel == juce::Colour(0xff212429u),
+    check(tactileCobalt.palette.panel == juce::Colour(0xff242424u),
           "tactile neutral panel");
-    check(tactileCobalt.palette.buttonLine == juce::Colour(0xff0b0d10u),
+    check(tactileCobalt.palette.buttonLine == juce::Colour(0xff0d0d0du),
           "tactile button outline");
 
     const auto tactileRed = resolveAppearance("tactile", "frameless-cards", "virus-red");
@@ -368,11 +380,11 @@ void testSettingsAndAppearance()
           "tactile colorway leaves the panel neutral");
     check(tactileRed.palette.button == tactileCobalt.palette.button,
           "tactile colorway leaves button faces neutral");
-    check(tactileRed.palette.wellText == juce::Colour(0xffeef2f7u),
+    check(tactileRed.palette.wellText == juce::Colour(0xfff2f2f2u),
           "tactile red control text is white");
-    check(tactileRed.palette.value == juce::Colour(0xffeef2f7u),
+    check(tactileRed.palette.value == juce::Colour(0xfff2f2f2u),
           "tactile red knob values are white");
-    check(tactileRed.palette.lcdSource == juce::Colour(0xffeef2f7u),
+    check(tactileRed.palette.lcdSource == juce::Colour(0xfff2f2f2u),
           "tactile red LCD source is white");
     check(tactileRed.palette.edited == juce::Colour(0xffffb454u),
           "tactile red edited indicator");
@@ -699,23 +711,25 @@ void testUserPatchStepping()
           "selected patch has the USER source");
 
     infektEditor->hidePatchBrowser();
-    auto* next = findButton(*editor, ">");
-    auto* prev = findButton(*editor, "<");
-    check(next != nullptr && prev != nullptr, "preset arrows found");
-    if (!next || !prev)
+    auto* patchDisplay = findComponentWithID(*editor, "patchDisplay");
+    check(patchDisplay != nullptr, "patch display found");
+    if (!patchDisplay)
         return;
+    const float cy = static_cast<float>(patchDisplay->getHeight()) * 0.5f;
+    const auto clickNext = [&] { clickComponentAt(*patchDisplay, { patchDisplay->getWidth() - 17.0f, cy }); };
+    const auto clickPrev = [&] { clickComponentAt(*patchDisplay, { patchDisplay->getWidth() - 35.0f, cy }); };
 
-    next->onClick();
+    clickNext();
     infekt::Patch afterNext;
     processor.getCurrentPatch(afterNext);
     check(afterNext == patches[2], "next walks to the next user patch, not the factory bank");
 
-    prev->onClick();
+    clickPrev();
     infekt::Patch afterPrev;
     processor.getCurrentPatch(afterPrev);
     check(afterPrev == patches[1], "previous walks back within the user bank");
 
-    prev->onClick();
+    clickPrev();
     infekt::Patch afterWrap;
     processor.getCurrentPatch(afterWrap);
     check(afterWrap == patches[0], "previous wraps inside the user bank");
@@ -728,11 +742,12 @@ void testUserPatchStepping()
     check(infektEditor != nullptr, "editor recreated for user stepping");
     if (!infektEditor)
         return;
-    next = findButton(*editor, ">");
-    check(next != nullptr, "preset arrows found after editor reopen");
-    if (!next)
+    patchDisplay = findComponentWithID(*editor, "patchDisplay");
+    check(patchDisplay != nullptr, "patch display found after editor reopen");
+    if (!patchDisplay)
         return;
-    next->onClick();
+    clickComponentAt(*patchDisplay, { patchDisplay->getWidth() - 17.0f,
+                                      static_cast<float>(patchDisplay->getHeight()) * 0.5f });
     infekt::Patch afterReopen;
     processor.getCurrentPatch(afterReopen);
     check(afterReopen == patches[1],

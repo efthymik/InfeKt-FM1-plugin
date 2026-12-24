@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* The editor's layout: the tables of ui_layout.h turned into rectangles.  The
- * HTML mockup (mockup/app.js) runs the same arithmetic, so both show the same
+ * shared layout arithmetic
  * geometry; positions round as JavaScript's Math.round does (floor(x + 0.5)). */
 #pragma once
 
@@ -41,8 +41,9 @@ struct MatrixColumns {
     int x[6] = {};
     int sourceWidth = 0;
     int destWidth = 0;
+    int amountWidth = 0;
 };
-inline constexpr int kMatrixSlotW = 30, kMatrixArrowW = 14, kMatrixAmountW = 110,
+inline constexpr int kMatrixSlotW = 42, kMatrixArrowW = 14, kMatrixAmountW = 110,
                      kMatrixValueW = 38, kMatrixGap = 6, kMatrixHeadH = 18;
 MatrixColumns matrixColumns(juce::Rectangle<int> body);
 /* matrix row i (0..8) */

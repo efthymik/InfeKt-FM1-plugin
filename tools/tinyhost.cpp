@@ -26,6 +26,7 @@ struct Options {
     bool show = false;
     bool raw = false;
     bool browser = false;
+    bool demo = false;
 };
 
 void usage()
@@ -33,7 +34,7 @@ void usage()
     std::printf(
         "usage: infekt-tinyhost [--out FILE] [--gui flat|tactile]\n"
         "                       [--colorway cobalt|virus-red] [--page 0..4]\n"
-        "                       [--scale 1.35] [--raw] [--browser] [--show]\n");
+        "                       [--scale 1.35] [--raw] [--browser] [--demo] [--show]\n");
 }
 
 bool parse(Options& options, int argc, char** argv)
@@ -59,6 +60,8 @@ bool parse(Options& options, int argc, char** argv)
             options.raw = true;
         else if (arg == "--browser")
             options.browser = true;
+        else if (arg == "--demo")
+            options.demo = true;
         else if (arg == "--help" || arg == "-h") {
             usage();
             return false;
@@ -129,6 +132,17 @@ int main(int argc, char** argv)
     if (!processor.loadFactoryPatch(0, 0)) {
         std::fprintf(stderr, "could not load factory patch A001\n");
         return 1;
+    }
+    if (options.demo) {
+        struct DemoValue { int byte; int value; };
+        static const DemoValue demo[] = {
+            {17, 0}, {19, 14}, {18, 64},       /* OSC 1: WAVE 14, SINE */
+            {22, 0}, {24, 8}, {23, 64},        /* OSC 2: WAVE 8, SINE */
+            {169, 11}, {170, 96},              /* OSC 3: WAVE 7, audible */
+        };
+        for (const auto& d : demo)
+            if (auto* p = processor.parameters().getParameter("p" + juce::String(d.byte).paddedLeft('0', 3)))
+                p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(d.value)));
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());

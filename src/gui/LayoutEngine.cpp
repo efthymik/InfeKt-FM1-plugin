@@ -74,6 +74,9 @@ void layoutRows(const ui::Section& section, juce::Rectangle<int> body,
 {
     const int cellH = section.small ? m::smallH : m::cellH;
     const int n = section.rowCount;
+    const int firstPlaced = static_cast<int>(controls.size());
+    const juce::String title(section.title);
+    const bool envelopeSection = title == "FILTER ENVELOPE" || title == "AMP ENVELOPE";
     const double gapY = std::max(0.0, (body.getHeight() - static_cast<double>(n) * cellH) / (n + 1));
     for (int i = 0; i < n; ++i) {
         const ui::Row& row = ui::kRows[section.firstRow + i];
@@ -83,12 +86,64 @@ void layoutRows(const ui::Section& section, juce::Rectangle<int> body,
         double sum = 0.0;
         for (int j = 0; j < row.count; ++j)
             sum += ui::kControls[row.first + j].width;
+        if (envelopeSection && row.count == 5) {
+            /* the inline envelope CURVE well takes the left 96 px */
+            const double graphW = 96.0;
+            const double space = std::max(0.0, (body.getWidth() - graphW - sum) / (row.count + 1));
+            double x = body.getX() + space / 2.0 + graphW + space;
+            for (int j = 0; j < row.count; ++j) {
+                const ui::Control& c = ui::kControls[row.first + j];
+                controls.push_back({row.first + j, {round(x), round(y), c.width, cellH}});
+                x += c.width + space;
+            }
+            continue;
+        }
         const double space = std::max(0.0, (body.getWidth() - sum) / row.count);
         double x = body.getX() + space / 2.0;
         for (int j = 0; j < row.count; ++j) {
             const ui::Control& c = ui::kControls[row.first + j];
             controls.push_back({row.first + j, {round(x), round(y), c.width, cellH}});
             x += c.width + space;
+        }
+    }
+
+    /* The FILTERS middle row stretches between the outer edges of the two
+     * filter rows: ROUTING's segmented box lines up with the left arrow of
+     * the FILTER selector, CUT LINK's LED switch with the right edge of the
+     * ENV POL widget; BALANCE and KEY BASE sit evenly in between. */
+    if (juce::String(section.title) == "FILTERS" && n == 3) {
+        auto find = [&](const char* id) -> Placed* {
+            for (std::size_t k = static_cast<std::size_t>(firstPlaced); k < controls.size(); ++k)
+                if (juce::String(ui::kControls[controls[k].index].id) == id)
+                    return &controls[k];
+            return nullptr;
+        };
+        Placed* filter1 = find("p051");
+        Placed* envPol = find("p158");
+        Placed* routing = find("p053");
+        Placed* balance = find("p048");
+        Placed* keyBase = find("p161");
+        Placed* cutLink = find("p160");
+        if (filter1 && envPol && routing && balance && keyBase && cutLink) {
+            /* Visual insets inside the controls: the FILTER selector's curve
+             * well starts 3 px in; the segmented grids (ROUTING, ENV POL)
+             * have a 4 px inset; the centered LED switch is 11 px in from
+             * each edge of its 62 px control. A 116 px flow schematic sits
+             * right beside ROUTING, then BALANCE and KEY BASE. */
+            const int routeX = filter1->bounds.getX() - 1;
+            const int ledInset = (cutLink->bounds.getWidth() - m::ledW) / 2;
+            const int linkX = envPol->bounds.getRight() - 4
+                            - (cutLink->bounds.getWidth() - ledInset);
+            routing->bounds.setX(routeX);
+            cutLink->bounds.setX(linkX);
+            const int innerLeft = routeX + routing->bounds.getWidth();
+            const int innerRight = linkX;
+            const int balW = balance->bounds.getWidth();
+            const int keyW = keyBase->bounds.getWidth();
+            const int flowW = 116;
+            const double gap = (innerRight - innerLeft - balW - keyW - flowW) / 4.0;
+            balance->bounds.setX(round(innerLeft + gap + flowW + gap));
+            keyBase->bounds.setX(round(innerLeft + gap + flowW + gap + balW + gap));
         }
     }
 }
@@ -123,21 +178,22 @@ void layoutGrid(const ui::Section& section, juce::Rectangle<int> body,
 
 MatrixColumns matrixColumns(juce::Rectangle<int> body)
 {
-    const double flex = body.getWidth() - (kMatrixSlotW + kMatrixArrowW + kMatrixAmountW + kMatrixValueW)
+    const double flex = body.getWidth() - (kMatrixSlotW + kMatrixArrowW + kMatrixValueW)
                       - 5.0 * kMatrixGap;
-    const double srcW = flex / 2.15, dstW = flex - srcW;
+    const double srcW = flex * 0.31, dstW = flex * 0.31, amtW = flex * 0.38;
     double xs[6];
     xs[0] = body.getX();
     xs[1] = xs[0] + kMatrixSlotW + kMatrixGap;
     xs[2] = xs[1] + srcW + kMatrixGap;
     xs[3] = xs[2] + kMatrixArrowW + kMatrixGap;
-    xs[4] = xs[3] + dstW + kMatrixGap;
-    xs[5] = xs[4] + kMatrixAmountW + kMatrixGap;
+    xs[4] = xs[3] + dstW + kMatrixGap + 10.0;
+    xs[5] = xs[4] + amtW + kMatrixGap;
     MatrixColumns c;
     for (int i = 0; i < 6; ++i)
         c.x[i] = round(xs[i]);
     c.sourceWidth = round(srcW);
     c.destWidth = round(dstW);
+    c.amountWidth = round(amtW);
     return c;
 }
 
