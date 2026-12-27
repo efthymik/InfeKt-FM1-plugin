@@ -2,6 +2,7 @@
 
 Status: first-pass read-only investigation, persisted before any refactor.
 Repo baseline: `main` at `6854af9 Overhaul native editor controls and visual pickers` (local untracked `.review/` and `screenshots/tactile dialogs/` were left untouched).
+See also: `docs/theme/ECOSYSTEM_FINDINGS.md` for generic cross-ecosystem renderer/theme review and the adopted integration strategy.
 
 ## Generated LAF notice
 

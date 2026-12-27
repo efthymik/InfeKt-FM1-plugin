@@ -92,6 +92,17 @@ One commit per group, each verified against baseline snapshots:
 - Keep existing manual appearances and generated-tool default overlays isolated; preserve fallback rules.
 - Optionally adopt tool-generated `JuceLookAndFeel.h` for standard components behind a compile/runtime gate after parity; custom-paint widgets remain on shared tokens.
 
+## Adopted integration strategy (current plugin GUI)
+
+Based on `docs/theme/ECOSYSTEM_FINDINGS.md`:
+
+- **Keep the current hand-authored GUI/renderer as canonical runtime.** Do not replace it wholesale with generated LAF output or port it to another toolkit.
+- **External authoring tool output is input data/reference only** — generated token data/header and generated LAF are tool output; never hand-edit generated LAF.
+- **Token adapter:** map external generated tokens into the plugin's existing `Palette`, `ModalTheme` and custom-paint token layer; legacy tables remain defaults/fallbacks. Existing manual values stay exact.
+- **Renderer constants stay plugin-owned:** tactile knurling/gradients/shadows/blur/cap geometry/AA-style adjustments remain hand-tuned renderer constants (art direction), separate from semantic color/dimension tokens.
+- **Pilot flow:** author one new theme/colorway externally -> export tokens/LAF -> map into an additional `Appearance` entry -> snapshot compare -> tune only renderer constants -> gate acceptance. Do not disturb current default appearances.
+- **Generated LAF** may be considered later for standard controls only after token parity; custom paint remains plugin-owned.
+
 ## Token contract documentation deliverable (later, with code)
 
 Create `docs/theme/TOKEN_CONTRACT.md` containing:
