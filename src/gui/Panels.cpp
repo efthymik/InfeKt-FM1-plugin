@@ -169,18 +169,19 @@ void SectionPanel::resized()
         }
     }
     if (flow_) {
-        /* centred in the gap between ROUTING and BALANCE */
-        juce::Rectangle<int> routing, balance;
+        /* centred across the CUTOFF and RESO filter columns */
+        juce::Rectangle<int> cutoff, reso, balance;
         for (const auto& p : placed) {
             const juce::String id(ui::kControls[p.index].id);
-            if (id == "p053") routing = p.bounds;
+            if (id == "p040") cutoff = p.bounds;
+            else if (id == "p042") reso = p.bounds;
             else if (id == "p048") balance = p.bounds;
         }
-        if (!routing.isEmpty() && !balance.isEmpty()) {
-            const int flowW = 116;
-            const int gap = balance.getX() - routing.getRight();
-            flow_->setBounds(routing.getRight() + (gap - flowW) / 2,
-                             balance.getY(), flowW, balance.getHeight());
+        if (!cutoff.isEmpty() && !reso.isEmpty() && !balance.isEmpty()) {
+            constexpr int flowW = 116;
+            const int centre = (cutoff.getCentreX() + reso.getCentreX()) / 2;
+            flow_->setBounds(centre - flowW / 2, balance.getY(),
+                             flowW, balance.getHeight());
         }
     }
     if (curve_) {
@@ -208,9 +209,9 @@ void SectionPanel::paint(juce::Graphics& g)
          * header plate, row rules and a small drop shadow. The chrome setting
          * is deliberately not consulted here. */
         g.setColour(juce::Colours::black.withAlpha(0.30f));
-        g.fillRoundedRectangle(bounds.translated(0.0f, 2.0f).reduced(0.5f), 3.0f);
+        g.fillRoundedRectangle(bounds.translated(0.0f, 2.0f).reduced(0.5f), 5.0f);
         g.setColour(palette().panel);
-        g.fillRoundedRectangle(bounds.reduced(0.5f), 3.0f);
+        g.fillRoundedRectangle(bounds.reduced(0.5f), 5.0f);
         g.setColour(juce::Colours::white.withAlpha(0.05f));
         g.fillRect(bounds.getX() + 1.5f, bounds.getY() + 1.0f, bounds.getWidth() - 3.0f, 1.0f);
         g.setColour(juce::Colours::black.withAlpha(0.35f));
@@ -223,7 +224,7 @@ void SectionPanel::paint(juce::Graphics& g)
         {
             juce::Graphics::ScopedSaveState saved(g);
             juce::Path clip;
-            clip.addRoundedRectangle(bounds.reduced(0.5f), 3.0f);
+            clip.addRoundedRectangle(bounds.reduced(0.5f), 5.0f);
             g.reduceClipRegion(clip);
             g.setColour(palette().panelHead);
             g.fillRect(0, 0, getWidth(), m::secHead);
@@ -253,21 +254,21 @@ void SectionPanel::paint(juce::Graphics& g)
         paintBody(g);
 
         g.setColour(palette().panelLine);
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.0f);
         return;
     }
 
     const auto& skin = chrome();
     if (skin.fill) {
         g.setColour(palette().panel);
-        g.fillRoundedRectangle(bounds, 4.0f);
+        g.fillRoundedRectangle(bounds, 5.0f);
     }
 
     if (skin.headerFill) {
         /* the header strip, inside the rounded frame */
         juce::Graphics::ScopedSaveState saved(g);
         juce::Path clip;
-        clip.addRoundedRectangle(bounds, 4.0f);
+        clip.addRoundedRectangle(bounds, 5.0f);
         g.reduceClipRegion(clip);
         g.setColour(palette().panelHead);
         g.fillRect(0, 0, getWidth(), m::secHead);
@@ -301,7 +302,7 @@ void SectionPanel::paint(juce::Graphics& g)
 
     if (skin.border) {
         g.setColour(palette().panelLine);
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 1.0f);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.0f);
     }
 }
 

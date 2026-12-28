@@ -382,15 +382,12 @@ public:
     ~RoutingFlowControl() override;
 
     void paint(juce::Graphics&) override;
-    void mouseEnter(const juce::MouseEvent&) override;
-    void mouseExit(const juce::MouseEvent&) override;
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
     ControlContext& context_;
     std::unique_ptr<juce::ParameterAttachment> attachment_;
     int routing_ = 0;
-    bool hot_ = false;
 };
 
 /* The live envelope CURVE well inline in FILTER ENVELOPE / AMP ENVELOPE. */
@@ -400,14 +397,11 @@ public:
     ~EnvelopeCurveControl() override;
 
     void paint(juce::Graphics&) override;
-    void mouseEnter(const juce::MouseEvent&) override;
-    void mouseExit(const juce::MouseEvent&) override;
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
     ControlContext& context_;
     const int attackByte_;
-    bool hot_ = false;
     std::vector<std::unique_ptr<juce::ParameterAttachment>> watchedAttachments_;
 };
 

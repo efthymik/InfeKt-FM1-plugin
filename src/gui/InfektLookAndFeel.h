@@ -350,7 +350,7 @@ public:
         g.fillRect(r);
         g.setColour(colour(palette().buttonLine.withAlpha(0.5f)));
         g.drawRect(r, 1.0f);
-        const auto bar = juce::Rectangle<float>(24.0f, 6.0f).withCentre(r.getCentre());
+        const auto bar = juce::Rectangle<float>(24.0f, 3.0f).withCentre(r.getCentre());
         g.setColour(colour(b.getToggleState() ? palette().ledOn : palette().ledOff).withAlpha(b.getToggleState() ? 1.0f : 0.7f));
         g.fillRect(bar);
         if (b.getToggleState()) {
@@ -562,10 +562,14 @@ private:
         if (static_cast<bool>(b.getProperties()["tab"])) {
             const bool on = b.getToggleState();
             if (on) {
-                /* Flat tab: no slab; only the top LED strip marks the page. */
-                g.setColour(colour(palette().accent).withAlpha(down ? 0.40f : 0.75f));
-                g.fillRect(r.getX() + 8.0f, r.getY() + 1.0f,
-                           r.getWidth() - 16.0f, 2.0f);
+                const auto accent = palette().accent;
+                juce::ColourGradient grad(accent.withAlpha(0.18f), r.getX(), r.getY(),
+                                          accent.withAlpha(0.0f), r.getX(), r.getBottom(), false);
+                g.setGradientFill(grad);
+                g.fillRect(r);
+                g.setColour(accent.withAlpha(down ? 0.40f : 0.75f));
+                g.fillRect(r.getX(), r.getY() + 1.0f,
+                           r.getWidth(), 2.0f);
             } else if (highlighted) {
                 g.setColour(juce::Colours::white.withAlpha(down ? 0.05f : 0.03f));
                 g.fillRoundedRectangle(r, 0.0f);
@@ -602,7 +606,7 @@ private:
         g.fillRect(r.getX() + 1.0f, r.getBottom() - 2.0f, r.getWidth() - 2.0f, 1.0f);
         g.setColour(colour(palette().buttonLine));
         g.drawRect(r, 1.0f);
-        const auto bar = juce::Rectangle<float>(24.0f, 5.0f).withCentre(r.getCentre());
+        const auto bar = juce::Rectangle<float>(24.0f, 3.0f).withCentre(r.getCentre());
         g.setColour(colour(b.getToggleState() ? palette().accent : palette().ledOff).withAlpha(b.getToggleState() ? 1.0f : 0.7f));
         g.fillRect(bar);
         if (b.getToggleState()) {

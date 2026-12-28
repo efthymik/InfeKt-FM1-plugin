@@ -781,8 +781,8 @@ public:
         /* the status line lives in the free end of the tab strip; the raw
          * tab takes the fifth slot, so the line compacts when it is shown */
         const bool compact = rawVisible_;
-        const auto plain = LF::font(compact ? 7.5f : 9.0f, LF::medium, compact ? 0.02f : 0.04f);
-        const auto strong = LF::font(compact ? 8.0f : 9.5f, LF::bold, compact ? 0.02f : 0.04f);
+        const auto plain = LF::font(compact ? 8.0f : 10.5f, LF::medium, compact ? 0.02f : 0.04f);
+        const auto strong = LF::font(compact ? 8.5f : 11.0f, LF::bold, compact ? 0.02f : 0.04f);
         const auto sep = juce::String(compact ? " / " : "  /  ");
         const auto rate = [](double hz) { return juce::String(hz / 1000.0, 1) + " kHz"; };
         const int statusX = compact ? m::padX + 5 * (m::tabW + m::tabGap) + 8

@@ -236,6 +236,9 @@ Palette tactilePalette(const juce::String& colorwayId)
         p.ledOn      = c(0xff4aa8f0u);
         p.edited     = c(0xffff7b72u);
     }
+    /* the old per-section category colours are currently unused, but keep
+     * them on the colorway accent rather than inheriting cobalt hues */
+    p.osc = p.flt = p.env = p.lfo = p.mtx = p.fx = p.arp = p.sys = p.accent;
     return p;
 }
 
@@ -343,42 +346,48 @@ ModalTheme modalTheme()
         t.cardShadow = true;
         t.headerRule = true;
         break;
-    case ModalStyle::recessedCharcoal:
-        t.panelTop = t.panelBottom = c(0xff191e24u);
-        t.panelBorder = c(0xff0b0d10u);
-        t.cardTop = t.cardBottom = c(0xff141a20u);
-        t.cardBorder = c(0xff0b0e12u);
-        t.well = c(0xff0c1117u);
-        t.wellBorder = c(0xff202a34u);
+    case ModalStyle::recessedCharcoal: {
+        const auto& p = palette();
+        t.panelTop = t.panelBottom = p.panel.interpolatedWith(p.panelHead, 0.25f);
+        t.panelBorder = p.bg.darker(0.10f);
+        t.cardTop = t.cardBottom = p.panel.interpolatedWith(p.bg, 0.25f);
+        t.cardBorder = p.bg.darker(0.10f);
+        t.well = p.well;
+        t.wellBorder = p.panelLine.darker(0.10f);
         t.panelRadius = 4.0f;
         t.cardRadius = 3.0f;
         t.headerRule = true;
         break;
-    case ModalStyle::bezelGrid:
-        t.panelTop = t.panelBottom = c(0xff151b21u);
-        t.panelBorder = c(0xff080b0eu);
-        t.cardTop = t.cardBottom = c(0xff10151au);
-        t.cardBorder = c(0xff242c35u);
-        t.well = c(0xff0b1015u);
-        t.wellBorder = c(0xff1b232cu);
+    }
+    case ModalStyle::bezelGrid: {
+        const auto& p = palette();
+        t.panelTop = t.panelBottom = p.panel.interpolatedWith(p.bg, 0.30f);
+        t.panelBorder = p.bg.darker(0.25f);
+        t.cardTop = t.cardBottom = p.panel.interpolatedWith(p.bg, 0.60f);
+        t.cardBorder = p.panelLine;
+        t.well = p.well.darker(0.08f);
+        t.wellBorder = p.panelLine.darker(0.25f);
         t.panelRadius = 3.0f;
         t.cardRadius = 2.0f;
         t.headerRule = true;
         t.titleAccentBar = true;
         t.offsetSelectionRing = true;
         break;
-    case ModalStyle::blueprintRail:
-        t.panelTop = t.panelBottom = c(0xff11161cu);
-        t.panelBorder = c(0xff2c3642u);
-        t.cardTop = t.cardBottom = c(0xff131a21u);
-        t.cardBorder = c(0xff303c4au);
-        t.well = c(0xff0b1015u);
-        t.wellBorder = c(0xff263340u);
+    }
+    case ModalStyle::blueprintRail: {
+        const auto& p = palette();
+        t.panelTop = t.panelBottom = p.panel.interpolatedWith(p.bg, 0.55f);
+        t.panelBorder = p.headerLine;
+        t.cardTop = t.cardBottom = p.panel.interpolatedWith(p.bg, 0.45f);
+        t.cardBorder = p.panelLine.interpolatedWith(p.wellLine, 0.55f);
+        t.well = p.well.darker(0.08f);
+        t.wellBorder = p.panelLine.interpolatedWith(p.wellLine, 0.20f);
         t.panelRadius = 2.0f;
         t.cardRadius = 1.0f;
         t.headerRule = true;
         t.titleSlash = true;
         break;
+    }
     }
     return t;
 }

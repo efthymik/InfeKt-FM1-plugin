@@ -200,7 +200,7 @@ void LfoShapeControl::paint(juce::Graphics& g)
     g.setColour(LF::colour(palette().wellLine));
     g.drawRoundedRectangle(stepper.reduced(0.5f), 2.0f, 1.0f);
     g.setColour(LF::colour(palette().wellText));
-    g.setFont(LF::font(8.5f, LF::bold, 0.02f));
+    g.setFont(LF::font(10.5f, LF::bold, 0.02f));
     g.drawText(wavePickerLabel(value_, false, true),
                stepper.withTrimmedLeft(15.0f).withTrimmedRight(15.0f),
                juce::Justification::centred, false);
@@ -564,8 +564,8 @@ void paintRoutingMiniDiagram(juce::Graphics& g, juce::Rectangle<float> area, int
         return;
     const int r = juce::jlimit(0, 3, routing);
     const auto accent = LF::colour(palette().accent);
-    const auto boxFill = juce::Colour(0xff131c26);
-    const auto boxLine = juce::Colour(0xff6c7c92);
+    const auto boxFill = LF::colour(palette().well);
+    const auto boxLine = LF::colour(palette().wellLine);
     const float lineW = juce::jmax(1.2f, h * 0.06f);
     const float fontA = juce::jlimit(7.0f, 10.0f, h * 0.34f);
     const float fontB = juce::jlimit(6.0f, 8.5f, h * 0.27f);
@@ -655,8 +655,8 @@ void paintRoutingDiagram(juce::Graphics& g, juce::Rectangle<float> area, int rou
     auto px = [&](float x) { return ox + x * scale; };
     auto py = [&](float y) { return oy + y * scale; };
     const auto accent = LF::colour(palette().accent);
-    const auto boxFill = juce::Colour(0xff131c26);
-    const auto boxLine = juce::Colour(0xff6c7c92);
+    const auto boxFill = LF::colour(palette().well);
+    const auto boxLine = LF::colour(palette().wellLine);
     const float lineW = juce::jmax(0.7f, 1.0f * scale);
 
     auto box = [&](float x, float y, float w, float h, const juce::String& text) {
@@ -1722,8 +1722,8 @@ void ParamControl::paint(juce::Graphics& g)
     const juce::String text = showsValueInLabel() && lit
         ? formatValue(spec_.id, value_, reverb()) : label();
     g.setColour(LF::colour(lit ? palette().labelHot : palette().label));
-    g.setFont(LF::font(small_ ? m::fSmallLabel : m::fLabel, LF::bold, 0.02f));
-    g.drawText(text, labelArea(), juce::Justification::centred, false);
+    g.setFont(LF::font(small_ ? m::fSmallLabel : m::fLabel, LF::bold, 0.0f));
+    g.drawFittedText(text, labelArea(), juce::Justification::centred, 1, 0.90f);
 }
 
 void ParamControl::mouseEnter(const juce::MouseEvent&)
@@ -1845,10 +1845,10 @@ void KnobControl::paint(juce::Graphics& g)
     if (spec_.type == ui::Ctl::knobv) {
         const bool lit = hot_ || dragging_;
         g.setColour(LF::colour(lit ? palette().labelHot : palette().label));
-        g.setFont(LF::font(small_ ? m::fSmallLabel : m::fLabel, LF::bold, 0.02f));
-        g.drawText(lit ? formatValue(spec_.id, value_, reverb()) : label(),
-                   juce::Rectangle<int>(4, small_ ? 34 : 48, m::knob, 15),
-                   juce::Justification::centred, false);
+        g.setFont(LF::font(small_ ? m::fSmallLabel : m::fLabel, LF::bold, 0.0f));
+        g.drawFittedText(lit ? formatValue(spec_.id, value_, reverb()) : label(),
+                         juce::Rectangle<int>(2, small_ ? 34 : 48, m::knob + 4, 15),
+                         juce::Justification::centred, 1, 0.90f);
         g.setColour(LF::colour(palette().value));
         g.setFont(LF::font(9.0f, LF::bold));
         g.drawText(formatValue(spec_.id, value_, reverb()),
@@ -2135,7 +2135,8 @@ SegmentedControl::SegmentedControl(ControlContext& context, const ui::Control& s
 
 juce::Rectangle<int> SegmentedControl::fieldArea() const
 {
-    return {3, 13, juce::jmax(0, getWidth() - 6), segmentSet(spec_.id).grid ? 30 : 26};
+    const bool grid = segmentSet(spec_.id).grid;
+    return {3, grid ? 2 : 13, juce::jmax(0, getWidth() - 6), grid ? 42 : 26};
 }
 
 int SegmentedControl::selectedIndex() const
@@ -2177,67 +2178,48 @@ void SegmentedControl::paint(juce::Graphics& g)
         return;
 
     const auto area = fieldArea();
+    if (area.getWidth() < 4 || area.getHeight() < 4)
+        return;
     const int selected = selectedIndex();
-    const float fontHeight = set.grid ? 7.0f : 8.0f;
+
+    const auto tray = area.toFloat();
+    g.setColour(LF::colour(palette().well));
+    g.fillRoundedRectangle(tray, 4.0f);
+    g.setColour(LF::colour(palette().wellLine));
+    g.drawRoundedRectangle(tray.reduced(0.5f), 4.0f, 1.0f);
+
+    const int cols = set.grid ? 2 : set.count;
+    const int rows = set.grid ? 2 : 1;
+    constexpr int pad = 2;
+    constexpr int gap = 2;
+    const auto inner = area.reduced(pad);
+    const int cellW = (inner.getWidth() - gap * (cols - 1)) / cols;
+    const int cellH = (inner.getHeight() - gap * (rows - 1)) / rows;
+    if (cellW <= 0 || cellH <= 0)
+        return;
+
     for (int i = 0; i < set.count; ++i) {
         const int col = set.grid ? i % 2 : i;
         const int row = set.grid ? i / 2 : 0;
-        const int cols = set.grid ? 2 : set.count;
-        const int rows = set.grid ? 2 : 1;
         const auto cell = juce::Rectangle<int>(
-            area.getX() + col * area.getWidth() / cols,
-            area.getY() + row * area.getHeight() / rows,
-            area.getWidth() / cols,
-            area.getHeight() / rows).reduced(1);
-
+            inner.getX() + col * (cellW + gap),
+            inner.getY() + row * (cellH + gap),
+            cellW, cellH);
         const bool on = i == selected;
         const bool hovered = i == hoverIndex_;
-        if (isTactileSkin()) {
-            /* tactile buttons: sharp charcoal key; selected = pressed charcoal
-             * cap with an accent wireframe (no tinted rectangular fill) */
-            if (on) {
-                g.setColour(juce::Colour(0xff2c2c2cu));
-                g.fillRect(cell);
-                const juce::ColourGradient shade(
-                    juce::Colours::black.withAlpha(0.45f), 0.0f,
-                    static_cast<float>(cell.getY() + 1),
-                    juce::Colours::transparentBlack, 0.0f,
-                    static_cast<float>(cell.getY() + 4), false);
-                g.setGradientFill(shade);
-                g.fillRect(cell.getX() + 1, cell.getY() + 1,
-                           cell.getWidth() - 2, 3);
-                g.setColour(juce::Colours::white.withAlpha(0.08f));
-                g.fillRect(cell.getX() + 1, cell.getBottom() - 2,
-                           cell.getWidth() - 2, 1);
-                g.setColour(LF::colour(selectionRingColour()));
-                g.drawRect(cell, 1);
-                g.setColour(juce::Colours::white);
-            } else {
-                g.setColour(juce::Colour(0xff292929u));
-                g.fillRect(cell);
-                g.setColour(juce::Colours::white.withAlpha(0.05f));
-                g.fillRect(cell.getX() + 1, cell.getY() + 1,
-                           cell.getWidth() - 2, 1);
-                g.setColour(LF::colour(palette().buttonLine));
-                g.drawRect(cell, 1);
-                g.setColour(juce::Colour(0xffbcbcbcu));
-            }
-        } else if (on) {
-            /* pressed / selected: the flat button style in every skin (no outer
-             * wireframe or glow, accent fill and accent border) */
+
+        const auto cellF = cell.toFloat();
+        g.setColour(LF::colour(palette().button));
+        g.fillRoundedRectangle(cellF, 2.0f);
+        if (on) {
+            g.setColour(LF::colour(palette().accent.withAlpha(0.18f)));
+            g.fillRoundedRectangle(cellF, 2.0f);
             g.setColour(LF::colour(palette().accent));
-            g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(palette().accent));
-            g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-            g.setColour(LF::colour(palette().lcd));
-        } else {
-            g.setColour(LF::colour(palette().well));
-            g.fillRoundedRectangle(cell.toFloat(), 2.0f);
-            g.setColour(LF::colour(hovered ? palette().knobRimHot : palette().wellLine));
-            g.drawRoundedRectangle(cell.toFloat().reduced(0.5f), 2.0f, 1.0f);
-            g.setColour(LF::colour(palette().label));
+            g.drawRoundedRectangle(cellF.reduced(0.5f), 2.0f, 1.0f);
         }
-        g.setFont(LF::font(fontHeight, LF::bold, 0.01f));
+
+        g.setFont(LF::font(9.0f, LF::bold, 0.03f));
+        g.setColour(LF::colour(on || hovered ? palette().title : palette().tabText));
         g.drawText(set.options[i].text, cell, juce::Justification::centred, false);
     }
 }
@@ -2749,7 +2731,7 @@ void ComboControl::paint(juce::Graphics& g)
         g.setColour(LF::colour(palette().wellLine));
         g.drawRoundedRectangle(stepper.reduced(0.5f), 2.0f, 1.0f);
         g.setColour(LF::colour(palette().wellText));
-        g.setFont(LF::font(8.5f, LF::bold, 0.02f));
+        g.setFont(LF::font(10.5f, LF::bold, 0.02f));
         g.drawText(formatValue(spec_.id, value_, false),
                    stepper.withTrimmedLeft(15.0f).withTrimmedRight(15.0f),
                    juce::Justification::centred, false);
@@ -2834,14 +2816,14 @@ void FilterSelectorControl::paint(juce::Graphics& g)
     const auto scope = juce::Rectangle<float>(3.0f, 2.0f, 90.0f, 40.0f);
     g.setColour(LF::colour(palette().well));
     g.fillRoundedRectangle(scope, 3.0f);
-    g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
+    g.setColour(LF::colour(palette().wellLine));
     g.drawRoundedRectangle(scope.reduced(0.5f), 3.0f, 1.0f);
     paintFilterResponseCurve(g, scope.reduced(2.5f), response, 1.5f);
 
     const auto stepRect = juce::Rectangle<float>(3.0f, 46.0f, 90.0f, 18.0f);
     g.setColour(LF::colour(palette().well));
     g.fillRoundedRectangle(stepRect, 2.0f);
-    g.setColour(LF::colour(hot_ ? palette().accent : palette().wellLine));
+    g.setColour(LF::colour(palette().wellLine));
     g.drawRoundedRectangle(stepRect.reduced(0.5f), 2.0f, 1.0f);
 
     const juce::String dot = juce::String::fromUTF8("\xc2\xb7");
@@ -2894,24 +2876,14 @@ void RoutingFlowControl::paint(juce::Graphics& g)
     const auto well = juce::Rectangle<float>(0.0f, 5.0f, static_cast<float>(getWidth()), 39.0f);
     g.setColour(LF::colour(palette().well));
     g.fillRoundedRectangle(well, 3.0f);
-    g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
+    g.setColour(LF::colour(palette().wellLine));
     g.drawRoundedRectangle(well.reduced(0.5f), 3.0f, 1.0f);
     paintRoutingDiagram(g, well.reduced(4.0f), routing_, false);
 
-    g.setColour(LF::colour(hot_ ? palette().labelHot : palette().label));
+    g.setColour(LF::colour(palette().label));
     g.setFont(LF::font(m::fLabel, LF::bold, 0.02f));
     g.drawText("FLOW", juce::Rectangle<int>(0, 48, getWidth(), 15),
                juce::Justification::centred, false);
-}
-
-void RoutingFlowControl::mouseEnter(const juce::MouseEvent&)
-{
-    if (!hot_) { hot_ = true; repaint(); }
-}
-
-void RoutingFlowControl::mouseExit(const juce::MouseEvent&)
-{
-    if (hot_) { hot_ = false; repaint(); }
 }
 
 void RoutingFlowControl::mouseDown(const juce::MouseEvent& e)
@@ -3186,7 +3158,7 @@ void EnvelopeCurveControl::paint(juce::Graphics& g)
     const auto well = juce::Rectangle<float>(0.0f, 2.0f, static_cast<float>(getWidth()), 40.0f);
     g.setColour(LF::colour(palette().well));
     g.fillRoundedRectangle(well, 3.0f);
-    g.setColour(LF::colour(hot_ ? palette().knobRimHot : palette().wellLine));
+    g.setColour(LF::colour(palette().wellLine));
     g.drawRoundedRectangle(well.reduced(0.5f), 3.0f, 1.0f);
     paintEnvelopeCurve(g, well.reduced(4.0f, 3.0f), amp, a, d, s, sl, r);
 
@@ -3194,16 +3166,6 @@ void EnvelopeCurveControl::paint(juce::Graphics& g)
     g.setFont(LF::font(m::fLabel, LF::bold, 0.02f));
     g.drawText("CURVE", juce::Rectangle<int>(0, 48, getWidth(), 15),
                juce::Justification::centred, false);
-}
-
-void EnvelopeCurveControl::mouseEnter(const juce::MouseEvent&)
-{
-    if (!hot_) { hot_ = true; repaint(); }
-}
-
-void EnvelopeCurveControl::mouseExit(const juce::MouseEvent&)
-{
-    if (hot_) { hot_ = false; repaint(); }
 }
 
 void EnvelopeCurveControl::mouseDown(const juce::MouseEvent& e)

@@ -107,10 +107,9 @@ void layoutRows(const ui::Section& section, juce::Rectangle<int> body,
         }
     }
 
-    /* The FILTERS middle row stretches between the outer edges of the two
-     * filter rows: ROUTING's segmented box lines up with the left arrow of
-     * the FILTER selector, CUT LINK's LED switch with the right edge of the
-     * ENV POL widget; BALANCE and KEY BASE sit evenly in between. */
+    /* The FILTERS middle row clusters under the top/bottom filter columns:
+     * ROUTING centres under the filter selector, BALANCE under ENV AMT,
+     * KEY BASE under KEYTRACK and CUT LINK under ENV POL. */
     if (juce::String(section.title) == "FILTERS" && n == 3) {
         auto find = [&](const char* id) -> Placed* {
             for (std::size_t k = static_cast<std::size_t>(firstPlaced); k < controls.size(); ++k)
@@ -119,31 +118,22 @@ void layoutRows(const ui::Section& section, juce::Rectangle<int> body,
             return nullptr;
         };
         Placed* filter1 = find("p051");
+        Placed* envAmt1 = find("p044");
+        Placed* keyTrack1 = find("p046");
         Placed* envPol = find("p158");
         Placed* routing = find("p053");
         Placed* balance = find("p048");
         Placed* keyBase = find("p161");
         Placed* cutLink = find("p160");
-        if (filter1 && envPol && routing && balance && keyBase && cutLink) {
-            /* Visual insets inside the controls: the FILTER selector's curve
-             * well starts 3 px in; the segmented grids (ROUTING, ENV POL)
-             * have a 4 px inset; the centered LED switch is 11 px in from
-             * each edge of its 62 px control. A 116 px flow schematic sits
-             * right beside ROUTING, then BALANCE and KEY BASE. */
-            const int routeX = filter1->bounds.getX() - 1;
-            const int ledInset = (cutLink->bounds.getWidth() - m::ledW) / 2;
-            const int linkX = envPol->bounds.getRight() - 4
-                            - (cutLink->bounds.getWidth() - ledInset);
-            routing->bounds.setX(routeX);
-            cutLink->bounds.setX(linkX);
-            const int innerLeft = routeX + routing->bounds.getWidth();
-            const int innerRight = linkX;
-            const int balW = balance->bounds.getWidth();
-            const int keyW = keyBase->bounds.getWidth();
-            const int flowW = 116;
-            const double gap = (innerRight - innerLeft - balW - keyW - flowW) / 4.0;
-            balance->bounds.setX(round(innerLeft + gap + flowW + gap));
-            keyBase->bounds.setX(round(innerLeft + gap + flowW + gap + balW + gap));
+        if (filter1 && envAmt1 && keyTrack1 && envPol
+            && routing && balance && keyBase && cutLink) {
+            auto centreUnder = [](Placed* target, const Placed& column) {
+                target->bounds.setX(column.bounds.getCentreX() - target->bounds.getWidth() / 2);
+            };
+            centreUnder(routing, *filter1);
+            centreUnder(balance, *envAmt1);
+            centreUnder(keyBase, *keyTrack1);
+            centreUnder(cutLink, *envPol);
         }
     }
 }
