@@ -6,11 +6,16 @@ licences.
 
 ## InfeKt-FM1 engine
 
-- Source: `src/engine/` (copied from https://github.com/j0kerpack/InfeKt-FM1)
+- Source: `src/engine/` (copied from https://github.com/j0kerpack/InfeKt-FM1,
+  upstream `firmware/cleaner/engine/`)
 - Copyright: J0KERPACK
 - Licence: GPL-3.0-only; see `LICENSE-GPL-3.0`, and the additional permission in
   `LICENSE-ADDITIONAL-PERMISSION.md`
-- Upstream commit: `2b777c51f5ad9d3e492b02414d5b18299b7b9b5c` (1.26.0)
+- Upstream commit: `2b777c51f5ad9d3e492b02414d5b18299b7b9b5c` (1.26.0);
+  repository HEAD at copy time: `56f1bfab5c75848736f7207c79193feed5725bfa`
+- Port change: mutable file-scope/function-local state was moved into the
+  per-instance `sy_synth`, and the public entry points take that instance
+  explicitly; the upstream FM-1 app layer is not included.
 
 ## JUCE
 

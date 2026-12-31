@@ -8,10 +8,6 @@ One instance is one complete, independent synth part: two oscillators plus sub, 
 
 <img src="screenshots/07-osc-filter-tactile-virus-red.png?v=2" alt="InfeKt-FM1 editor in the tactile Virus Red skin" width="100%">
 
-<img src="screenshots/06-osc-filter-virus-red.png?v=2" alt="InfeKt-FM1 editor in the flat Virus Red colorway" width="100%">
-
-More views, including the LFO / MATRIX, EFFECTS, ARP / SETTINGS and patch browser pages, are in [`screenshots/`](screenshots/).
-
 ## Highlights
 
 - **The firmware engine, natively.** The DSP is the original FM-1 1.26.0 engine, not a reimplementation. All mutable state lives in the instance, so any number of plugin instances run side by side.
@@ -37,16 +33,15 @@ cmake --build build --target infekt-fm1-juce_All -j   # VST3 + Standalone
 cmake --build build --target infekt-fm1-juce_CLAP -j  # CLAP
 ```
 
-The built plugins land under `build/infekt-fm1-juce_artefacts/Release/`. On Windows 10 1607+ x64, build with clang-cl from an x64 Developer Command Prompt; the Windows section of **[BUILDING.md](BUILDING.md)** has the exact commands, outputs and tests. Full build instructions, options, test binaries and VST3 validation are in **[BUILDING.md](BUILDING.md)**.
+The built plugins land under `build/infekt-fm1-juce_artefacts/Release/`. On Windows 10 1607+ x64, build with clang-cl from an x64 Developer Command Prompt; the Windows section of **[AGENTS.md](AGENTS.md)** has the exact commands, outputs and tests. Full build instructions, options, test binaries and VST3 validation are in **[AGENTS.md](AGENTS.md)**.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | **[MANUAL.md](MANUAL.md)** | Player's guide: signal flow, every control, the raw bytes, and the full parameter reference |
-| **[BUILDING.md](BUILDING.md)** | Linux dependencies, build options, tests, validator and manual checks |
-| **[UPSTREAM.md](UPSTREAM.md)** | Engine and SDK provenance and pins |
-| **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** | Third-party components and licences |
+| **[AGENTS.md](AGENTS.md)** | Contributor and agent guide: architecture, build, tests, oracle, and invariants |
+| **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** | Third-party components, licences and upstream pins |
 | **[resources/factory/CREDITS.txt](resources/factory/CREDITS.txt)** | Factory bank authors and permissions |
 
 ## Licensing
