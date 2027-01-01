@@ -16,12 +16,12 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build and test in Ubuntu 20.04
+      - name: Build and test in prebuilt Ubuntu 20.04 image
         run: |
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/src" \
             -w /src \
-            ubuntu:20.04 \
+            ghcr.io/efthymik/ubuntu20.04-ci@sha256:00084e007ad064069a1521971fbce1da717bec3da62284b97e7019628cfda947 \
             bash /src/.github/scripts/linux-ci-20.04.sh
 
       - name: Package Linux deliverables

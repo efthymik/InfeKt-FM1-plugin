@@ -2,38 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 
-export DEBIAN_FRONTEND=noninteractive
-
-apt-get update
-apt-get install -y \
-    ca-certificates wget git software-properties-common gnupg \
-    build-essential ninja-build pkg-config
-
-add-apt-repository -y universe
-add-apt-repository -y ppa:ubuntu-toolchain-r/test
-
-apt-get update
-apt-get install -y \
-    libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
-    libfreetype6-dev libfontconfig1-dev \
-    libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
-    libxrandr-dev libxrender-dev \
-    libgtk-3-dev libwebkit2gtk-4.0-dev \
-    libglu1-mesa-dev mesa-common-dev \
-    xvfb xauth fonts-dejavu-core \
-    gcc-11 g++-11
-
-cd /tmp
-wget -q https://github.com/Kitware/CMake/releases/download/v3.25.0/cmake-3.25.0-linux-x86_64.tar.gz
-tar zxf cmake-3.25.0-linux-x86_64.tar.gz
-export PATH="/tmp/cmake-3.25.0-linux-x86_64/bin:$PATH"
-
-cmake --version
-gcc-11 --version | head -1
-g++-11 --version | head -1
+# Dependencies, GCC 11 and CMake 3.25 are baked into the shared
+# ghcr.io/efthymik/ubuntu20.04-ci image; this script only builds and tests.
 
 # JUCE's juceaide sub-configure does not pass CMAKE_CXX_COMPILER through.
-# Export CC/CXX so the nested build also uses GCC 11 instead of /usr/bin/c++ (GCC 9).
+# Keep CC/CXX set to GCC 11 for the nested build.
 export CC=gcc-11
 export CXX=g++-11
 
