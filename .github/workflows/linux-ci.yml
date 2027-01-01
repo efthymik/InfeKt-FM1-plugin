@@ -21,7 +21,7 @@ jobs:
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/src" \
             -w /src \
-            ghcr.io/efthymik/ubuntu20.04-ci@sha256:00084e007ad064069a1521971fbce1da717bec3da62284b97e7019628cfda947 \
+            ghcr.io/efthymik/ubuntu20.04-ci@sha256:671c0b285a7e676a1213954f21d26f9f93f10172df8d106d3135b937c4b9bb16 \
             bash /src/.github/scripts/linux-ci-20.04.sh
 
       - name: Package Linux deliverables
